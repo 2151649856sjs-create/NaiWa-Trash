@@ -208,7 +208,23 @@ async fn run_in(window: WebviewWindow, spec: RunSpec) -> Result<(), String> {
         let mut start = (start_x, spec.ty);
 
         // 先瞬移到起点，等它真的到了再开始跑
-        if window.set_position(tauri::PhysicalPosition::new(start.0 as i32, start.1 as i32)).is_ok() {
+        let jumped = window.set_position(tauri::PhysicalPosition::new(start.0 as i32, start.1 as i32));
+        {
+            use std::io::Write;
+            let mut log = std::fs::OpenOptions::new()
+                .create(true).append(true)
+                .open(std::env::temp_dir().join("naiwa-run.log")).ok();
+            if let Some(file) = log.as_mut() {
+                let _ = writeln!(file, "mon=({mon_x},{mon_y},{mon_w}) target=({},{}) start=({},{}) w={w} from=({},{}) jump={:?}",
+                    spec.tx as i32, spec.ty as i32, start.0 as i32, start.1 as i32,
+                    from.x, from.y, jumped.as_ref().err().map(|e| e.to_string()));
+            }
+        }
+        if let Err(e) = &jumped {
+            let _ = std::fs::write(std::env::temp_dir().join("naiwa-run-err.log"),
+                format!("jump to ({},{}) failed: {e}\n", start.0 as i32, start.1 as i32));
+        }
+        if jumped.is_ok() {
             std::thread::sleep(Duration::from_millis(140));
             from = tauri::PhysicalPosition::new(start.0 as i32, start.1 as i32);
         } else {
