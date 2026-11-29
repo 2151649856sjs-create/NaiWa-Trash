@@ -128,6 +128,9 @@ pub fn icon_rect(name: &str) -> Option<(f64, f64, f64, f64)> {
             .ok()?;
         let element = root.FindFirst(TreeScope_Descendants, &condition).ok()?;
         let rect = element.CurrentBoundingRectangle().ok()?;
+        let actual = element.CurrentName().map(|n| n.to_string()).unwrap_or_default();
+        let _ = std::fs::write(std::env::temp_dir().join("naiwa-uia.log"), format!(
+            "want={name:?} got={actual:?} rect=L{} T{} R{} B{}", rect.left, rect.top, rect.right, rect.bottom));
         if rect.right <= rect.left || rect.bottom <= rect.top { return None; }
         Some((rect.left as f64, rect.top as f64, rect.right as f64, rect.bottom as f64))
     }
