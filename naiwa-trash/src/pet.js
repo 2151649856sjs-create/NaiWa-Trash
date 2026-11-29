@@ -89,30 +89,13 @@ async function main() {
   const confirmBox = document.querySelector('#confirm');
   const confirmName = document.querySelector('#confirm-name');
   let summon = null;
-  // 挑一条离目标最近的屏幕边，把起点贴在那条边上，看起来就是从边缘跑过来。
-  // 注意：不要把窗口推到屏幕外，Windows 上那样后面 set_position 会失效。
-  function edgeStart(tx, ty, size, monitor) {
-    const mx = monitor.position.x, my = monitor.position.y;
-    const mw = monitor.size.width, mh = monitor.size.height;
-    const cx = tx + size.width / 2, cy = ty + size.height / 2;
-    const nearest = [
-      { side: 'l', gap: cx - mx },
-      { side: 'r', gap: mx + mw - cx },
-      { side: 't', gap: cy - my },
-      { side: 'b', gap: my + mh - cy },
-    ].sort((a, b) => a.gap - b.gap)[0].side;
-    if (nearest === 'l') return { x: mx, y: ty };
-    if (nearest === 'r') return { x: mx + mw - size.width, y: ty };
-    if (nearest === 't') return { x: tx, y: my };
-    return { x: tx, y: my + mh - size.height };
-  }
-
   // 跑向文件：优先用后端 UIA 找到的图标矩形，找不到才退回鼠标位置。
+  // 起点贴边、路程与时长由后端算（那边拿显示器信息更可靠）。
   async function runToFile(notice) {
     const cfg = defaults.runtime.summon;
     const size = await windowHandle.outerSize();
-    let monitor = await currentMonitor().catch(() => null);
-    if (!monitor) monitor = await primaryMonitor().catch(() => null);
+    const monitor = (await currentMonitor().catch(() => null))
+      || (await primaryMonitor().catch(() => null));
     const scale = monitor ? monitor.scaleFactor : 1;
     const target = notice.icon
       ? { cx: (notice.icon.left + notice.icon.right) / 2, cy: notice.icon.bottom }
@@ -123,7 +106,6 @@ async function main() {
     const petTop = size.height - (petHeight + 14) * scale;
     let tx = target.cx - size.width / 2;
     let ty = target.cy + cfg.landing_gap * scale - petTop;
-    let fromX, fromY;
     if (monitor) {
       const minX = monitor.position.x + 6;
       const maxX = monitor.position.x + monitor.size.width - size.width - 6;
@@ -131,23 +113,12 @@ async function main() {
       const maxY = monitor.position.y + monitor.size.height - size.height - 6;
       tx = Math.min(Math.max(tx, minX), Math.max(minX, maxX));
       ty = Math.min(Math.max(ty, minY), Math.max(minY, maxY));
-      const start = edgeStart(tx, ty, size, monitor);
-      try {
-        await invoke('jump_to', {x: Math.round(start.x), y: Math.round(start.y)});
-        fromX = start.x; fromY = start.y;
-        await new Promise(resolve => setTimeout(resolve, 120)); // 让窗口先在边缘露出一角
-      } catch { /* 放不到屏幕外就从当前位置起跑 */ }
     }
-    if (fromX === undefined) {
-      const current = await windowHandle.outerPosition();
-      fromX = current.x; fromY = current.y;
-    }
-    // 跑得慢一点，好让奔跑姿势看得清
-    const distance = Math.hypot(tx - fromX, ty - fromY);
-    const ms = Math.min(cfg.run_max_ms,
-      Math.max(cfg.run_min_ms, Math.round(distance / cfg.run_speed)));
-    await controller.runTo(() => invoke('glide_to', {
-      x: Math.round(tx), y: Math.round(ty), ms,
+    await controller.runTo(() => invoke('run_in', {
+      spec: {
+        tx: Math.round(tx), ty: Math.round(ty),
+        speed: cfg.run_speed, min_ms: cfg.run_min_ms, max_ms: cfg.run_max_ms,
+      },
     }), cfg.look_ms);
   }
 

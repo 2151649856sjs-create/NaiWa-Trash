@@ -179,6 +179,62 @@ fn show_pet(app: &AppHandle) -> Result<(), String> {
 #[tauri::command]
 fn exit_app(app: AppHandle) { app.exit(0); }
 
+#[derive(Clone, serde::Deserialize)]
+struct RunSpec { tx: f64, ty: f64, speed: f64, min_ms: u64, max_ms: u64 }
+
+// 一次搞定"贴边起跑 + 跑到目标"：窗口几何全在 Rust 里算，不依赖前端的显示器 API。
+#[tauri::command]
+async fn run_in(window: WebviewWindow, spec: RunSpec) -> Result<(), String> {
+    only_window(&window, "pet")?;
+    let size = window.outer_size().map_err(|e| e.to_string())?;
+    let monitor = window.current_monitor().map_err(|e| e.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut from = window.outer_position().map_err(|e| e.to_string())?;
+        // 挑最近的屏幕边，把起点贴上去
+        if let Some(m) = monitor {
+            let mp = m.position();
+            let msize = m.size();
+            let cx = spec.tx + size.width as f64 / 2.0;
+            let cy = spec.ty + size.height as f64 / 2.0;
+            let right = (mp.x + msize.width as i32) as f64;
+            let bottom = (mp.y + msize.height as i32) as f64;
+            let gaps = [
+                (cx - mp.x as f64, 'l'),
+                (right - cx, 'r'),
+                (cy - mp.y as f64, 't'),
+                (bottom - cy, 'b'),
+            ];
+            let mut side = 'l';
+            let mut best = f64::MAX;
+            for (gap, s) in gaps { if gap < best { best = gap; side = s; } }
+            let start = match side {
+                'l' => (mp.x as f64, spec.ty),
+                'r' => (right - size.width as f64, spec.ty),
+                't' => (spec.tx, mp.y as f64),
+                _ => (spec.tx, bottom - size.height as f64),
+            };
+            if window.set_position(tauri::PhysicalPosition::new(start.0 as i32, start.1 as i32)).is_ok() {
+                std::thread::sleep(Duration::from_millis(140));
+                from = tauri::PhysicalPosition::new(start.0 as i32, start.1 as i32);
+            }
+        }
+        let distance = ((spec.tx - from.x as f64).powi(2) + (spec.ty - from.y as f64).powi(2)).sqrt();
+        let ms = ((distance / spec.speed).round() as u64).clamp(spec.min_ms, spec.max_ms).max(1);
+        let steps = (ms / 16).max(1);
+        for step in 1..=steps {
+            let t = step as f64 / steps as f64;
+            let eased = t * t * (3.0 - 2.0 * t);
+            let nx = from.x as f64 + (spec.tx - from.x as f64) * eased;
+            let ny = from.y as f64 + (spec.ty - from.y as f64) * eased;
+            if window.set_position(tauri::PhysicalPosition::new(nx.round() as i32, ny.round() as i32)).is_err() {
+                return Err("移动奶蛙窗口失败。".to_string());
+            }
+            std::thread::sleep(Duration::from_millis(16));
+        }
+        Ok(())
+    }).await.map_err(|e| e.to_string())?
+}
+
 // 直接把窗口放到某点（物理像素），用来把奶蛙先藏到屏幕边缘外，再让它跑进来。
 #[tauri::command]
 fn jump_to(window: WebviewWindow, x: f64, y: f64) -> Result<(), String> {
@@ -316,7 +372,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_state, refresh_trash, save_settings, recycle_drop, discard_drop,
             clean_now, open_trash, show_settings, hide_pet, exit_app, take_launch_request,
-            glide_to, jump_to
+            glide_to, jump_to, run_in
         ])
         .run(tauri::generate_context!())
         .expect("奶蛙回收站启动失败");
