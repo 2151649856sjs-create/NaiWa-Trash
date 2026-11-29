@@ -179,6 +179,14 @@ fn show_pet(app: &AppHandle) -> Result<(), String> {
 #[tauri::command]
 fn exit_app(app: AppHandle) { app.exit(0); }
 
+// 直接把窗口放到某点（物理像素），用来把奶蛙先藏到屏幕边缘外，再让它跑进来。
+#[tauri::command]
+fn jump_to(window: WebviewWindow, x: f64, y: f64) -> Result<(), String> {
+    only_window(&window, "pet")?;
+    window.set_position(tauri::PhysicalPosition::new(x.round() as i32, y.round() as i32))
+        .map_err(|e| e.to_string())
+}
+
 // 把奶蛙窗口平滑挪到目标点（物理像素，约 60fps）。跑过去找文件就靠它。
 #[tauri::command]
 async fn glide_to(window: WebviewWindow, x: f64, y: f64, ms: u64) -> Result<(), String> {
@@ -308,7 +316,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_state, refresh_trash, save_settings, recycle_drop, discard_drop,
             clean_now, open_trash, show_settings, hide_pet, exit_app, take_launch_request,
-            glide_to
+            glide_to, jump_to
         ])
         .run(tauri::generate_context!())
         .expect("奶蛙回收站启动失败");

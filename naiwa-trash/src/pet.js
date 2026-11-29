@@ -1,7 +1,7 @@
 import {invoke} from '@tauri-apps/api/core';
 import {listen} from '@tauri-apps/api/event';
-import {getCurrentWindow, currentMonitor} from '@tauri-apps/api/window';
-import {LogicalSize, PhysicalPosition} from '@tauri-apps/api/dpi';
+import {getCurrentWindow, currentMonitor, primaryMonitor} from '@tauri-apps/api/window';
+import {LogicalSize, PhysicalPosition, PhysicalSize} from '@tauri-apps/api/dpi';
 import defaults from '../config/defaults.json';
 import {FrameAnimator} from './animator.js';
 import {Shredder} from './shredder.js';
@@ -110,7 +110,8 @@ async function main() {
   async function runToFile(notice) {
     const cfg = defaults.runtime.summon;
     const size = await windowHandle.outerSize();
-    const monitor = await currentMonitor();
+    let monitor = await currentMonitor().catch(() => null);
+    if (!monitor) monitor = await primaryMonitor().catch(() => null);
     const scale = monitor ? monitor.scaleFactor : 1;
     const target = notice.icon
       ? { cx: (notice.icon.left + notice.icon.right) / 2, cy: notice.icon.bottom }
@@ -131,9 +132,9 @@ async function main() {
       ty = Math.min(Math.max(ty, minY), Math.max(minY, maxY));
       const start = edgeStart(tx, ty, size, monitor);
       try {
-        await windowHandle.setPosition(new PhysicalPosition(Math.round(start.x), Math.round(start.y)));
+        await invoke('jump_to', {x: Math.round(start.x), y: Math.round(start.y)});
         fromX = start.x; fromY = start.y;
-        await new Promise(resolve => setTimeout(resolve, 90)); // 让窗口先在边缘出现
+        await new Promise(resolve => setTimeout(resolve, 120)); // 让窗口先在边缘露出一角
       } catch { /* 放不到屏幕外就从当前位置起跑 */ }
     }
     if (fromX === undefined) {
@@ -147,6 +148,41 @@ async function main() {
     await controller.runTo(() => invoke('glide_to', {
       x: Math.round(tx), y: Math.round(ty), ms,
     }), cfg.look_ms);
+  }
+
+  // 气泡要地方落脚：临时把窗口往上"长高"，奶蛙在屏幕上的位置保持不动，
+  // 多出来的顶部空间正好放气泡，不再遮脸。
+  const BOX_HEIGHT = 104;
+  let boxLift = 0;
+  async function openBox() {
+    const size = await windowHandle.outerSize();
+    const pos = await windowHandle.outerPosition();
+    const scale = await windowHandle.scaleFactor();
+    let extra = Math.round(BOX_HEIGHT * scale);
+    const monitor = (await currentMonitor().catch(() => null))
+      || (await primaryMonitor().catch(() => null));
+    if (monitor) {
+      const room = pos.y - monitor.position.y - 8; // 上方还剩多少空间
+      extra = Math.max(0, Math.min(extra, Math.round(room)));
+    }
+    if (extra > 0) {
+      await windowHandle.setSize(new PhysicalSize(size.width, size.height + extra));
+      await windowHandle.setPosition(new PhysicalPosition(pos.x, pos.y - extra));
+      boxLift = extra;
+    }
+    confirmBox.classList.add('shown');
+  }
+  async function closeBox() {
+    confirmBox.classList.remove('shown');
+    if (!boxLift) return;
+    const lift = boxLift;
+    boxLift = 0;
+    try {
+      const size = await windowHandle.outerSize();
+      const pos = await windowHandle.outerPosition();
+      await windowHandle.setSize(new PhysicalSize(size.width, size.height - lift));
+      await windowHandle.setPosition(new PhysicalPosition(pos.x, pos.y + lift));
+    } catch { /* 还原失败不影响使用 */ }
   }
 
   async function askConfirm(notice) {
@@ -164,12 +200,12 @@ async function main() {
       if (summon !== notice) return; // 跑步途中又被召唤了一次
       controller.askAndWait(defaults.runtime.summon.ask_ms);
     }
-    confirmBox.classList.add('shown');
+    await openBox();
     windowHandle.setFocus().catch(() => {});
   }
   function closeConfirm() {
-    confirmBox.classList.remove('shown');
     summon = null;
+    closeBox().catch(() => {});
   }
   function decide(eat) {
     const notice = summon;
