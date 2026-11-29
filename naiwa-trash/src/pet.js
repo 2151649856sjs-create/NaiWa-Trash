@@ -22,6 +22,10 @@ function notify(message) {
   toastTimer = setTimeout(() => toast.classList.remove('shown'), defaults.runtime.toast_duration_ms);
 }
 const invokeAction = (command, args) => invoke(command, args).catch(error => notify(String(error)));
+const trace = message => invoke('trace_front', {msg: String(message)}).catch(() => {});
+window.addEventListener('error', event => trace('JS error: ' + event.message));
+window.addEventListener('unhandledrejection', event =>
+  trace('JS reject: ' + ((event.reason && event.reason.message) || event.reason)));
 document.querySelector('#settings').addEventListener('click', () => invokeAction('show_settings'));
 document.querySelector('#hide').addEventListener('click', () => invokeAction('hide_pet'));
 stage.addEventListener('contextmenu', event => {
@@ -95,14 +99,17 @@ async function main() {
       ? notice.name + ' 等 ' + notice.count + ' 项'
       : notice.name;
     confirmBox.classList.add('shown');
+    trace('askConfirm token=' + notice.token + ' name=' + notice.name);
     windowHandle.setFocus().catch(() => {});
   }
   function closeConfirm() {
+    trace('closeConfirm summon=' + (summon ? summon.token : 'null'));
     confirmBox.classList.remove('shown');
     summon = null;
   }
   function decide(eat) {
     const notice = summon;
+    trace('decide eat=' + eat + ' token=' + (notice ? notice.token : 'null'));
     if (!notice) return;
     closeConfirm();
     if (eat) controller.feed(notice.token, notice.count);

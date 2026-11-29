@@ -52,6 +52,7 @@ fn dispatch_summon(app: &AppHandle, paths: Vec<PathBuf>) {
         grants.insert(token.clone(), DropGrant { paths, issued_at: now() });
     }
     let _ = show_pet(app);
+    trace(&format!("dispatch_summon 发出 summon-files token={token} count={count} name={name}"));
     let _ = app.emit_to("pet", "summon-files", SummonNotice { token, count, name });
 }
 
@@ -93,12 +94,23 @@ async fn save_settings(window: WebviewWindow, app: AppHandle, state: State<'_, A
 async fn recycle_drop(window: WebviewWindow, app: AppHandle, state: State<'_, AppState>,
     token: String) -> Result<FeedReceipt, String> {
     only_window(&window, "pet")?;
-    let grant = state.drops.lock().map_err(|e| e.to_string())?.remove(&token)
-        .ok_or("这次文件拖放已失效，请重新拖入。")?;
+    trace(&format!("recycle_drop 收到 token={token}"));
+    let removed = state.drops.lock().map_err(|e| e.to_string())?.remove(&token);
+    let grant = match removed {
+        Some(grant) => grant,
+        None => { trace(&format!("token 不在表里：{token}")); return Err("这次文件拖放已失效，请重新拖入。".into()); }
+    };
     if now().saturating_sub(grant.issued_at) > state.runtime.drop_ttl_seconds {
+        trace("token 已过期");
         return Err("这次文件拖放已过期，请重新拖入。".into());
     }
-    operate(app, state.service.clone(), move |service| Ok(service.feed(grant.paths))).await
+    trace(&format!("准备回收 {} 条路径", grant.paths.len()));
+    let result = operate(app, state.service.clone(), move |service| Ok(service.feed(grant.paths))).await;
+    match &result {
+        Ok(receipt) => trace(&format!("回收完成 accepted={:?} 失败数={}", receipt.accepted, receipt.failures.len())),
+        Err(error) => trace(&format!("回收失败：{error}")),
+    }
+    result
 }
 
 #[tauri::command]
@@ -154,6 +166,29 @@ fn show_pet(app: &AppHandle) -> Result<(), String> {
 #[tauri::command]
 fn exit_app(app: AppHandle) { app.exit(0); }
 
+// —— 临时诊断（定位确认气泡为什么没走到回收）——
+fn trace(msg: &str) {
+    use std::io::Write;
+    let path = std::env::temp_dir().join("naiwa-trace.log");
+    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+        let _ = writeln!(file, "{} {msg}", now());
+    }
+}
+
+#[tauri::command]
+fn trace_front(state: State<'_, AppState>, msg: String) {
+    let _ = state;
+    trace(&format!("[front] {msg}"));
+}
+
+#[tauri::command]
+fn trace_snapshot(state: State<'_, AppState>) -> Vec<String> {
+    let Ok(grants) = state.drops.lock() else { return Vec::new() };
+    grants.iter().map(|(token, grant)| {
+        format!("{token} {} 项 {}", grant.paths.len(), grant.issued_at)
+    }).collect()
+}
+
 // 前端就绪后主动来取：首次启动带文件参数时，确认气泡就靠它弹出来。
 #[tauri::command]
 fn take_launch_request(state: State<'_, AppState>) -> Option<SummonNotice> {
@@ -165,6 +200,7 @@ fn take_launch_request(state: State<'_, AppState>) -> Option<SummonNotice> {
     let name = file_label(&paths);
     let mut grants = state.drops.lock().ok()?;
     grants.insert(token.clone(), DropGrant { paths, issued_at: now() });
+    trace(&format!("take_launch_request 取出 token={token} count={count}"));
     Some(SummonNotice { token, count, name })
 }
 
@@ -251,7 +287,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_state, refresh_trash, save_settings, recycle_drop, discard_drop,
-            clean_now, open_trash, show_settings, hide_pet, exit_app, take_launch_request
+            clean_now, open_trash, show_settings, hide_pet, exit_app, take_launch_request,
+            trace_front, trace_snapshot
         ])
         .run(tauri::generate_context!())
         .expect("奶蛙回收站启动失败");
