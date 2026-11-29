@@ -113,14 +113,14 @@ pub fn cursor_position() -> Option<(f64, f64)> {
 /// 直接问 Windows 要，不经过 Tauri 的显示器 API（那边在部分环境下会拿到空值，
 /// 而且受 DPI 缩放影响，算出来的边跟实际屏幕对不上）。
 pub fn display_bounds() -> Vec<(f64, f64, f64, f64)> {
-    use windows_sys::Win32::Foundation::{BOOL, LPARAM, RECT};
+    use windows_sys::Win32::Foundation::{LPARAM, RECT};
     use windows_sys::Win32::Graphics::Gdi::{
-        EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO,
+        EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO, MONITORENUMPROC,
     };
 
     unsafe extern "system" fn callback(
         monitor: HMONITOR, _dc: HDC, _rect: *mut RECT, data: LPARAM,
-    ) -> BOOL {
+    ) -> windows_sys::core::BOOL {
         let out = &mut *(data as *mut Vec<(f64, f64, f64, f64)>);
         let mut info: MONITORINFO = std::mem::zeroed();
         info.cbSize = size_of::<MONITORINFO>() as u32;
@@ -141,7 +141,7 @@ pub fn display_bounds() -> Vec<(f64, f64, f64, f64)> {
         EnumDisplayMonitors(
             std::ptr::null_mut(),
             std::ptr::null_mut(),
-            Some(callback),
+            Some(callback as MONITORENUMPROC),
             &mut found as *mut Vec<(f64, f64, f64, f64)> as LPARAM,
         );
     }
