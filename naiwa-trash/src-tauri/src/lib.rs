@@ -196,7 +196,7 @@ async fn run_in(window: WebviewWindow, spec: RunSpec) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         let mut from = window.outer_position().map_err(|e| e.to_string())?;
         // 目标所在屏幕（拿不到就用主屏兜底）
-        let (mon_x, _mon_y, mon_w, _mon_h) = monitor.unwrap_or((0.0, 0.0, 1920.0, 1080.0));
+        let (mon_x, mon_y, mon_w, _mon_h) = monitor.unwrap_or((0.0, 0.0, 1920.0, 1080.0));
         let right = mon_x + mon_w;
         let w = size.width as f64;
 
