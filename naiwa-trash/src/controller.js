@@ -82,7 +82,9 @@ export class PetController {
     this.running = true;
     this.showBusy(true);
     try {
-      const running = this.animator.play('run', {loop: true});
+      // 跑动循环；万一素材里没有 run，退回跳跃，别让整段流程断掉
+      const running = this.animator.play('run', {loop: true})
+        .catch(() => this.animator.play('jump', {loop: true}));
       try { await glide(); } finally {
         this.animator.stop();
         await running.catch(() => {});

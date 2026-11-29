@@ -89,7 +89,8 @@ async function main() {
   const confirmBox = document.querySelector('#confirm');
   const confirmName = document.querySelector('#confirm-name');
   let summon = null;
-  // 挑一条离目标最近的屏幕边，把起点放在画面外，看起来就是从边缘跑进来
+  // 挑一条离目标最近的屏幕边，把起点贴在那条边上，看起来就是从边缘跑过来。
+  // 注意：不要把窗口推到屏幕外，Windows 上那样后面 set_position 会失效。
   function edgeStart(tx, ty, size, monitor) {
     const mx = monitor.position.x, my = monitor.position.y;
     const mw = monitor.size.width, mh = monitor.size.height;
@@ -100,10 +101,10 @@ async function main() {
       { side: 't', gap: cy - my },
       { side: 'b', gap: my + mh - cy },
     ].sort((a, b) => a.gap - b.gap)[0].side;
-    if (nearest === 'l') return { x: mx - size.width - 8, y: ty };
-    if (nearest === 'r') return { x: mx + mw + 8, y: ty };
-    if (nearest === 't') return { x: tx, y: my - size.height - 8 };
-    return { x: tx, y: my + mh + 8 };
+    if (nearest === 'l') return { x: mx, y: ty };
+    if (nearest === 'r') return { x: mx + mw - size.width, y: ty };
+    if (nearest === 't') return { x: tx, y: my };
+    return { x: tx, y: my + mh - size.height };
   }
 
   // 跑向文件：优先用后端 UIA 找到的图标矩形，找不到才退回鼠标位置。
@@ -150,38 +151,43 @@ async function main() {
     }), cfg.look_ms);
   }
 
-  // 气泡要地方落脚：临时把窗口往上"长高"，奶蛙在屏幕上的位置保持不动，
-  // 多出来的顶部空间正好放气泡，不再遮脸。
+  // 气泡要地方落脚：优先把窗口向上"长高"（奶蛙屏幕位置不变）；
+  // 上面没空间（比如奶蛙贴着屏幕顶）就改成向下加高，让奶蛙整体下移，总之不遮脸。
   const BOX_HEIGHT = 104;
-  let boxLift = 0;
+  let boxLift = null;
   async function openBox() {
     const size = await windowHandle.outerSize();
     const pos = await windowHandle.outerPosition();
     const scale = await windowHandle.scaleFactor();
-    let extra = Math.round(BOX_HEIGHT * scale);
+    const want = Math.round(BOX_HEIGHT * scale);
     const monitor = (await currentMonitor().catch(() => null))
       || (await primaryMonitor().catch(() => null));
+    let extra = want;
+    let up = want;
     if (monitor) {
-      const room = pos.y - monitor.position.y - 8; // 上方还剩多少空间
-      extra = Math.max(0, Math.min(extra, Math.round(room)));
+      const roomAbove = pos.y - monitor.position.y - 8;
+      const roomBelow = (monitor.position.y + monitor.size.height) - (pos.y + size.height) - 8;
+      if (roomAbove >= want) { extra = want; up = want; }
+      else if (roomBelow >= want) { extra = want; up = 0; }
+      else { extra = Math.max(0, Math.min(want, roomAbove + roomBelow)); up = Math.max(0, Math.min(roomAbove, extra)); }
     }
     if (extra > 0) {
       await windowHandle.setSize(new PhysicalSize(size.width, size.height + extra));
-      await windowHandle.setPosition(new PhysicalPosition(pos.x, pos.y - extra));
-      boxLift = extra;
+      if (up > 0) await windowHandle.setPosition(new PhysicalPosition(pos.x, pos.y - up));
+      boxLift = { extra, up };
     }
     confirmBox.classList.add('shown');
   }
   async function closeBox() {
     confirmBox.classList.remove('shown');
     if (!boxLift) return;
-    const lift = boxLift;
-    boxLift = 0;
+    const { extra, up } = boxLift;
+    boxLift = null;
     try {
       const size = await windowHandle.outerSize();
       const pos = await windowHandle.outerPosition();
-      await windowHandle.setSize(new PhysicalSize(size.width, size.height - lift));
-      await windowHandle.setPosition(new PhysicalPosition(pos.x, pos.y + lift));
+      await windowHandle.setSize(new PhysicalSize(size.width, size.height - extra));
+      if (up > 0) await windowHandle.setPosition(new PhysicalPosition(pos.x, pos.y + up));
     } catch { /* 还原失败不影响使用 */ }
   }
 
