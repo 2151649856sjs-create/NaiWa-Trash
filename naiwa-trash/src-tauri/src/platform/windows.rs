@@ -58,7 +58,7 @@ fn recycle_with_shfileoperation(path: &Path) -> Result<(), String> {
         hNameMappings: std::ptr::null_mut(),
         lpszProgressTitle: std::ptr::null(),
     };
-    let code = unsafe { SHFileOperationW(&mut op as *mut SHFILEOPSTRUCTW as *const SHFILEOPSTRUCTW) };
+    let code = unsafe { SHFileOperationW(&mut op as *mut SHFILEOPSTRUCTW) };
     if code != 0 { return Err(format!("SHFileOperation 返回 {code}")); }
     if op.fAnyOperationsAborted != 0 { return Err("回收被系统中止".into()); }
     Ok(())
