@@ -124,6 +124,7 @@ async function main() {
   async function askConfirm(notice) {
     if (summon) closeConfirm();
     summon = notice;
+    document.title = 'DBG ' + JSON.stringify(notice);
     confirmName.textContent = notice.count > 1
       ? notice.name + ' 等 ' + notice.count + ' 项'
       : notice.name;
