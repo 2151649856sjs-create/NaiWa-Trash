@@ -1,0 +1,74 @@
+name: Build Windows Installer
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'naiwa-trash/**'
+      - '.github/workflows/build-windows.yml'
+
+jobs:
+  build:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: naiwa-trash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Rust (MSVC)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            naiwa-trash/src-tauri/target
+          key: win-cargo-${{ hashFiles('naiwa-trash/src-tauri/Cargo.lock') }}
+          restore-keys: win-cargo-
+
+      - name: Install npm deps
+        run: npm ci
+
+      - name: Build NSIS installer
+        run: npx tauri build --target x86_64-pc-windows-msvc --bundles nsis
+
+      - name: Collect installer
+        shell: bash
+        run: |
+          mkdir -p out
+          cp src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe out/ || true
+          ls -lh out
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: naiwa-trash-windows-setup
+          path: naiwa-trash/out/*.exe
+          if-no-files-found: error
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: win-build-${{ github.run_number }}
+          name: 奶蛙回收站 Windows 自建版 #${{ github.run_number }}
+          body: |
+            由 GitHub Actions 在 windows-latest 上从源码自动构建。
+            上游项目：https://github.com/LiuYan-89937/NaiWa-Trash
+            基于版本 v0.1.6，NSIS 安装包，仅安装到当前用户。
+          files: naiwa-trash/out/*.exe
+          draft: false
+          prerelease: true
