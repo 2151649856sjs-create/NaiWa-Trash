@@ -18,10 +18,12 @@
     "laugh_max_ms": 5000,
     "laugh_tail_action": "wave",
     "summon": {
-      "run_ms": 900,
-      "run_max_ms": 1600,
+      "run_speed": 0.55,
+      "run_min_ms": 1200,
+      "run_max_ms": 3200,
       "landing_gap": 6,
-      "look_ms": 1500
+      "look_ms": 1500,
+      "ask_ms": 1200
     },
     "shred": {
       "max_visible_files": 6,

@@ -1,7 +1,7 @@
 import {invoke} from '@tauri-apps/api/core';
 import {listen} from '@tauri-apps/api/event';
 import {getCurrentWindow, currentMonitor} from '@tauri-apps/api/window';
-import {LogicalSize} from '@tauri-apps/api/dpi';
+import {LogicalSize, PhysicalPosition} from '@tauri-apps/api/dpi';
 import defaults from '../config/defaults.json';
 import {FrameAnimator} from './animator.js';
 import {Shredder} from './shredder.js';
@@ -89,11 +89,27 @@ async function main() {
   const confirmBox = document.querySelector('#confirm');
   const confirmName = document.querySelector('#confirm-name');
   let summon = null;
+  // 挑一条离目标最近的屏幕边，把起点放在画面外，看起来就是从边缘跑进来
+  function edgeStart(tx, ty, size, monitor) {
+    const mx = monitor.position.x, my = monitor.position.y;
+    const mw = monitor.size.width, mh = monitor.size.height;
+    const cx = tx + size.width / 2, cy = ty + size.height / 2;
+    const nearest = [
+      { side: 'l', gap: cx - mx },
+      { side: 'r', gap: mx + mw - cx },
+      { side: 't', gap: cy - my },
+      { side: 'b', gap: my + mh - cy },
+    ].sort((a, b) => a.gap - b.gap)[0].side;
+    if (nearest === 'l') return { x: mx - size.width - 8, y: ty };
+    if (nearest === 'r') return { x: mx + mw + 8, y: ty };
+    if (nearest === 't') return { x: tx, y: my - size.height - 8 };
+    return { x: tx, y: my + mh + 8 };
+  }
+
   // 跑向文件：优先用后端 UIA 找到的图标矩形，找不到才退回鼠标位置。
   async function runToFile(notice) {
     const cfg = defaults.runtime.summon;
     const size = await windowHandle.outerSize();
-    const current = await windowHandle.outerPosition();
     const monitor = await currentMonitor();
     const scale = monitor ? monitor.scaleFactor : 1;
     const target = notice.icon
@@ -105,6 +121,7 @@ async function main() {
     const petTop = size.height - (petHeight + 14) * scale;
     let tx = target.cx - size.width / 2;
     let ty = target.cy + cfg.landing_gap * scale - petTop;
+    let fromX, fromY;
     if (monitor) {
       const minX = monitor.position.x + 6;
       const maxX = monitor.position.x + monitor.size.width - size.width - 6;
@@ -112,10 +129,21 @@ async function main() {
       const maxY = monitor.position.y + monitor.size.height - size.height - 6;
       tx = Math.min(Math.max(tx, minX), Math.max(minX, maxX));
       ty = Math.min(Math.max(ty, minY), Math.max(minY, maxY));
+      const start = edgeStart(tx, ty, size, monitor);
+      try {
+        await windowHandle.setPosition(new PhysicalPosition(Math.round(start.x), Math.round(start.y)));
+        fromX = start.x; fromY = start.y;
+        await new Promise(resolve => setTimeout(resolve, 90)); // 让窗口先在边缘出现
+      } catch { /* 放不到屏幕外就从当前位置起跑 */ }
     }
-    // 路远就跑久一点，看起来更像在赶路
-    const distance = Math.hypot(tx - current.x, ty - current.y);
-    const ms = Math.min(cfg.run_max_ms, Math.max(cfg.run_ms, Math.round(distance / 1.6)));
+    if (fromX === undefined) {
+      const current = await windowHandle.outerPosition();
+      fromX = current.x; fromY = current.y;
+    }
+    // 跑得慢一点，好让奔跑姿势看得清
+    const distance = Math.hypot(tx - fromX, ty - fromY);
+    const ms = Math.min(cfg.run_max_ms,
+      Math.max(cfg.run_min_ms, Math.round(distance / cfg.run_speed)));
     await controller.runTo(() => invoke('glide_to', {
       x: Math.round(tx), y: Math.round(ty), ms,
     }), cfg.look_ms);
@@ -134,7 +162,7 @@ async function main() {
       try { await runToFile(notice); }
       catch (error) { notify(String(error)); }
       if (summon !== notice) return; // 跑步途中又被召唤了一次
-      controller.spot();
+      controller.askAndWait(defaults.runtime.summon.ask_ms);
     }
     confirmBox.classList.add('shown');
     windowHandle.setFocus().catch(() => {});

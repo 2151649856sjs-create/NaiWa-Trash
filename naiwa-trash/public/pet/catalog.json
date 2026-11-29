@@ -517,6 +517,48 @@
         "y": -23.120000000000033
       }
     },
+    "run": {
+      "label": "奔跑",
+      "frames": [
+        "frames/jump/01.png",
+        "frames/jump/02.png",
+        "frames/jump/03.png",
+        "frames/jump/04.png",
+        "frames/jump/05.png",
+        "frames/jump/06.png"
+      ],
+      "sequence": [
+        {
+          "frame": 0,
+          "duration": 70
+        },
+        {
+          "frame": 1,
+          "duration": 70
+        },
+        {
+          "frame": 2,
+          "duration": 70
+        },
+        {
+          "frame": 3,
+          "duration": 70
+        },
+        {
+          "frame": 4,
+          "duration": 70
+        },
+        {
+          "frame": 5,
+          "duration": 70
+        }
+      ],
+      "registration": {
+        "scale": 1.12,
+        "x": -12.02000000000001,
+        "y": -23.120000000000033
+      }
+    },
     "fart": {
       "label": "喷射放屁 · 尴尬回头",
       "frames": [

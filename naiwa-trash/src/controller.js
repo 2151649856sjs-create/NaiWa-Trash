@@ -73,7 +73,7 @@ export class PetController {
     await playing.catch(() => {});
   }
 
-  // 被右键召唤：先用连续跳跃配合窗口滑动"跑"到文件旁边，站定了低头打量一下
+  // 被右键召唤：一路小跑过去，站定了低头打量一下
   async runTo(glide, lookMs) {
     this.hovering = false;
     this.interrupt();
@@ -82,10 +82,10 @@ export class PetController {
     this.running = true;
     this.showBusy(true);
     try {
-      const jumping = this.animator.play('jump', {loop: true});
+      const running = this.animator.play('run', {loop: true});
       try { await glide(); } finally {
         this.animator.stop();
-        await jumping.catch(() => {});
+        await running.catch(() => {});
       }
       await this.playFor('think', lookMs);
     } finally {
@@ -94,9 +94,12 @@ export class PetController {
     }
   }
 
-  // 看清了，抬头："哦，是它？"（不排队，让气泡能同时出现）
-  spot() {
-    this.enqueue(() => this.animator.play('surprised'), {interruptible: true});
+  // 看清了 → 抬头 → 就这么盯着你等回答（眨眼循环，直到被确认或取消打断）
+  askAndWait(askMs) {
+    this.enqueue(async () => {
+      await this.playFor('surprised', askMs);
+      await this.animator.play('blink', {loop: true});
+    }, {interruptible: true});
   }
 
   feed(token, count) {
@@ -137,9 +140,9 @@ export class PetController {
     if (tail) { try { await this.animator.play(tail); } catch { /* 没有这个动作就跳过 */ } }
   }
 
-  // 用户点了「不对，搞错了」：奶蛙歪头想一下再回去待机
+  // 用户点了「不对，搞错了」：先把"等你回答"的眨眼停掉，再歪头想一下
   dismissed() {
-    if (this.running) return;
+    this.interrupt();
     this.enqueue(() => this.animator.play('think'), {interruptible: true});
   }
 
