@@ -104,22 +104,17 @@ async function main() {
   const confirmName = document.querySelector('#confirm-name');
   let summon = null;
   // 跑向文件：优先用后端 UIA 找到的图标矩形，找不到才退回鼠标位置。
-  // 落点、贴边起点、跑动时长都由后端算（那边拿显示器信息更可靠，且统一物理像素）。
+  // 只把目标点的物理坐标交给后端，落点、起点、时长都由它统一算，避免两套像素单位混用。
   async function runToFile(notice) {
     const cfg = defaults.runtime.summon;
-    const size = await windowHandle.outerSize();
     const scale = await windowHandle.scaleFactor();
     const target = notice.icon
       ? { cx: (notice.icon.left + notice.icon.right) / 2, cy: notice.icon.bottom }
       : { cx: notice.x, cy: notice.y };
-    // 奶蛙在窗口里贴着底部，算出它头顶在窗口内的偏移，好让它正好站在图标下方
-    const petHeight = parseFloat(
-      getComputedStyle(document.documentElement).getPropertyValue('--pet-height')) || 208;
-    const petTop = size.height - (petHeight + 14) * scale;
     await controller.runTo(() => invoke('run_in', {
       spec: {
-        tx: Math.round(target.cx - size.width / 2),
-        ty: Math.round(target.cy + cfg.landing_gap * scale - petTop),
+        cx: Math.round(target.cx), cy: Math.round(target.cy),
+        gap: Math.round(cfg.landing_gap * scale),
         speed: cfg.run_speed, min_ms: cfg.run_min_ms, max_ms: cfg.run_max_ms,
       },
     }), cfg.look_ms, cfg.point_ms);
