@@ -22,7 +22,7 @@ struct AppState {
 struct DropNotice { token: String, count: usize, x: f64, y: f64 }
 
 #[derive(Clone, serde::Serialize)]
-struct SummonNotice { token: String, count: usize, name: String }
+struct SummonNotice { token: String, count: usize, name: String, x: Option<f64>, y: Option<f64> }
 
 // 右键菜单传进来的是 --eat "C:\path\a.txt"，直接双击启动时没有路径。
 fn paths_from_args(argv: &[String]) -> Vec<PathBuf> {
@@ -52,7 +52,11 @@ fn dispatch_summon(app: &AppHandle, paths: Vec<PathBuf>) {
         grants.insert(token.clone(), DropGrant { paths, issued_at: now() });
     }
     let _ = show_pet(app);
-    let _ = app.emit_to("pet", "summon-files", SummonNotice { token, count, name });
+    let (x, y) = match platform::cursor_position() {
+        Some((x, y)) => (Some(x), Some(y)),
+        None => (None, None),
+    };
+    let _ = app.emit_to("pet", "summon-files", SummonNotice { token, count, name, x, y });
 }
 
 fn only_window(window: &WebviewWindow, label: &str) -> Result<(), String> {
@@ -154,6 +158,27 @@ fn show_pet(app: &AppHandle) -> Result<(), String> {
 #[tauri::command]
 fn exit_app(app: AppHandle) { app.exit(0); }
 
+// 把奶蛙窗口平滑挪到目标点（物理像素，约 60fps）。跑过去找文件就靠它。
+#[tauri::command]
+async fn glide_to(window: WebviewWindow, x: f64, y: f64, ms: u64) -> Result<(), String> {
+    only_window(&window, "pet")?;
+    let start = window.outer_position().map_err(|e| e.to_string())?;
+    let steps = (ms / 16).max(1);
+    tauri::async_runtime::spawn_blocking(move || {
+        for step in 1..=steps {
+            let t = step as f64 / steps as f64;
+            let eased = t * t * (3.0 - 2.0 * t);
+            let nx = start.x as f64 + (x - start.x as f64) * eased;
+            let ny = start.y as f64 + (y - start.y as f64) * eased;
+            if window.set_position(tauri::PhysicalPosition::new(nx.round() as i32, ny.round() as i32)).is_err() {
+                return Err("移动奶蛙窗口失败。".to_string());
+            }
+            std::thread::sleep(Duration::from_millis(16));
+        }
+        Ok(())
+    }).await.map_err(|e| e.to_string())?
+}
+
 // 前端就绪后主动来取：首次启动带文件参数时，确认气泡就靠它弹出来。
 #[tauri::command]
 fn take_launch_request(state: State<'_, AppState>) -> Option<SummonNotice> {
@@ -165,7 +190,11 @@ fn take_launch_request(state: State<'_, AppState>) -> Option<SummonNotice> {
     let name = file_label(&paths);
     let mut grants = state.drops.lock().ok()?;
     grants.insert(token.clone(), DropGrant { paths, issued_at: now() });
-    Some(SummonNotice { token, count, name })
+    let (x, y) = match platform::cursor_position() {
+        Some((x, y)) => (Some(x), Some(y)),
+        None => (None, None),
+    };
+    Some(SummonNotice { token, count, name, x, y })
 }
 
 fn monitor(app: AppHandle, service: Arc<Mutex<Service>>, seconds: u64) {
@@ -251,7 +280,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_state, refresh_trash, save_settings, recycle_drop, discard_drop,
-            clean_now, open_trash, show_settings, hide_pet, exit_app, take_launch_request
+            clean_now, open_trash, show_settings, hide_pet, exit_app, take_launch_request,
+            glide_to
         ])
         .run(tauri::generate_context!())
         .expect("奶蛙回收站启动失败");

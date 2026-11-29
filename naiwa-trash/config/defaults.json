@@ -15,6 +15,12 @@
     "max_pending_drops": 32,
     "drop_ttl_seconds": 600,
     "toast_duration_ms": 4800,
+    "laugh_max_ms": 5000,
+    "laugh_tail_action": "wave",
+    "summon": {
+      "run_ms": 900,
+      "landing_offset": 96
+    },
     "shred": {
       "max_visible_files": 6,
       "columns": 7,

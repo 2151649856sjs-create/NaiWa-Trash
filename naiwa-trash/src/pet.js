@@ -1,6 +1,6 @@
 import {invoke} from '@tauri-apps/api/core';
 import {listen} from '@tauri-apps/api/event';
-import {getCurrentWindow} from '@tauri-apps/api/window';
+import {getCurrentWindow, currentMonitor} from '@tauri-apps/api/window';
 import {LogicalSize} from '@tauri-apps/api/dpi';
 import defaults from '../config/defaults.json';
 import {FrameAnimator} from './animator.js';
@@ -89,11 +89,39 @@ async function main() {
   const confirmBox = document.querySelector('#confirm');
   const confirmName = document.querySelector('#confirm-name');
   let summon = null;
-  function askConfirm(notice) {
+  // 跑向文件：右键那一刻鼠标就停在文件上，坐标由后端带过来。
+  async function runToFile(px, py) {
+    const cfg = defaults.runtime.summon;
+    const size = await windowHandle.outerSize();
+    const monitor = await currentMonitor();
+    const scale = monitor ? monitor.scaleFactor : 1;
+    // 让奶蛙身体（窗口底部那只）停在文件右下方一点，别把文件盖住
+    let tx = px - size.width / 2;
+    let ty = py + cfg.landing_offset * scale - size.height * 0.69;
+    if (monitor) {
+      const minX = monitor.position.x + 6;
+      const maxX = monitor.position.x + monitor.size.width - size.width - 6;
+      const minY = monitor.position.y + 6;
+      const maxY = monitor.position.y + monitor.size.height - size.height - 6;
+      tx = Math.min(Math.max(tx, minX), Math.max(minX, maxX));
+      ty = Math.min(Math.max(ty, minY), Math.max(minY, maxY));
+    }
+    await controller.runTo(() => invoke('glide_to', {
+      x: Math.round(tx), y: Math.round(ty), ms: cfg.run_ms,
+    }));
+  }
+
+  async function askConfirm(notice) {
+    if (summon) closeConfirm();
     summon = notice;
     confirmName.textContent = notice.count > 1
       ? notice.name + ' 等 ' + notice.count + ' 项'
       : notice.name;
+    if (Number.isFinite(notice.x) && Number.isFinite(notice.y)) {
+      try { await runToFile(notice.x, notice.y); }
+      catch (error) { notify(String(error)); }
+      if (summon !== notice) return; // 跑步途中又被召唤了一次
+    }
     confirmBox.classList.add('shown');
     windowHandle.setFocus().catch(() => {});
   }
@@ -103,12 +131,14 @@ async function main() {
   }
   function decide(eat) {
     const notice = summon;
-    if (!notice) return;
+    // 还在跑的路上按回车不算数，等气泡真正出现才接受确认
+    if (!notice || !confirmBox.classList.contains('shown')) return;
     closeConfirm();
     if (eat) controller.feed(notice.token, notice.count);
     else {
       invokeAction('discard_drop', {token: notice.token});
       notify('好，那这个先不动。');
+      controller.dismissed();
     }
   }
   document.querySelector('#confirm-yes').addEventListener('click', () => decide(true));
@@ -119,7 +149,9 @@ async function main() {
     else if (event.key === 'Escape') { event.preventDefault(); decide(false); }
   });
 
-  cleanup.push(await listen('summon-files', ({payload}) => askConfirm(payload)));
+  cleanup.push(await listen('summon-files', ({payload}) => {
+    askConfirm(payload).catch(error => notify(String(error)));
+  }));
   cleanup.push(await listen('cleanup-complete', ({payload}) => controller.cleaned(payload)));
   cleanup.push(await listen('operation-error', ({payload}) => notify(payload)));
   cleanup.push(await listen('state-changed', ({payload}) => updateState(payload).catch(error => notify(String(error)))));
@@ -127,7 +159,7 @@ async function main() {
   window.addEventListener('pagehide', () => cleanup.forEach(unlisten => unlisten()), {once: true});
   // 首次启动就带着文件参数（第一次右键召唤）：等界面就绪再把气泡补上。
   const launchNotice = await invoke('take_launch_request').catch(() => null);
-  if (launchNotice) askConfirm(launchNotice);
+  if (launchNotice) await askConfirm(launchNotice).catch(error => notify(String(error)));
   controller.idle();
 }
 main().catch(error => notify('奶蛙启动失败：' + String(error)));

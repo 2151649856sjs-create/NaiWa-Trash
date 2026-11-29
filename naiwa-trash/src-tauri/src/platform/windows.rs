@@ -100,6 +100,15 @@ pub fn open_trash() -> Result<(), String> {
     Ok(())
 }
 
+/// 右键菜单被点中的那一刻，指针就停在文件上——拿它的位置就是文件的大致位置。
+pub fn cursor_position() -> Option<(f64, f64)> {
+    use windows_sys::Win32::Foundation::POINT;
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos;
+    let mut point = POINT { x: 0, y: 0 };
+    if unsafe { GetCursorPos(&mut point) } == 0 { return None; }
+    Some((point.x as f64, point.y as f64))
+}
+
 /// 注册资源管理器右键菜单「召唤奶蛙吃掉文件」。
 /// 写在 HKCU 下，不需要管理员权限；每次启动重写一遍，程序换位置后命令会自动更正。
 pub fn register_shell_menu() -> Result<(), String> {

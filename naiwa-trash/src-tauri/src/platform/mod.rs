@@ -17,6 +17,13 @@ pub fn register_shell_menu() -> Result<(), String> { windows::register_shell_men
 #[cfg(target_os = "macos")]
 pub fn register_shell_menu() -> Result<(), String> { Ok(()) }
 
+/// 指针所在位置，用来让奶蛙跑过去找文件。拿不到就不跑。
+#[cfg(target_os = "windows")]
+pub fn cursor_position() -> Option<(f64, f64)> { windows::cursor_position() }
+
+#[cfg(target_os = "macos")]
+pub fn cursor_position() -> Option<(f64, f64)> { None }
+
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 compile_error!("奶蛙回收站目前只支持 macOS 和 Windows。");
 

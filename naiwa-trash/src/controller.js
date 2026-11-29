@@ -62,6 +62,28 @@ export class PetController {
     if (this.hovering) this.hover(true); else this.idle();
   }
 
+  // 被右键召唤：先用连续跳跃配合窗口滑动"跑"到文件旁边，落地受惊一下（找到了！）
+  async runTo(glide) {
+    this.hovering = false;
+    this.interrupt();
+    this.idleState.stop();
+    this.mode = 'busy';
+    this.running = true;
+    this.showBusy(true);
+    try {
+      const jumping = this.animator.play('jump', {loop: true});
+      try { await glide(); } finally {
+        this.animator.stop();
+        await jumping.catch(() => {});
+      }
+      await this.animator.play('surprised');
+    } finally {
+      this.running = false;
+      this.showBusy(false);
+      this.idle();
+    }
+  }
+
   feed(token, count) {
     this.hovering = false;
     this.interrupt();
@@ -74,7 +96,7 @@ export class PetController {
         await this.shredder.eat(result.accepted);
         await this.animator.play('mouth-close');
         this.notify('已吃掉 ' + result.accepted.length + ' 项，放进系统废纸篓了');
-        if (result.reaction) await this.animator.play(result.reaction);
+        if (result.reaction) await this.laugh(result.reaction);
       }
       if (result.failures.length) {
         const failed = result.failures.map(item => item.name + '：' + item.message).join('\n');
@@ -83,6 +105,27 @@ export class PetController {
       }
       if (result.warning) this.notify(result.warning);
     });
+  }
+
+  // 大笑：素材本身约 5.6 秒，但配音更长，play() 会一直循环到音频结束。
+  // 这里按 laugh_max_ms 硬截断，再补一个收尾动作，免得笑到一半僵住。
+  async laugh(id) {
+    const cap = this.runtime.laugh_max_ms;
+    const playing = this.animator.play(id);
+    if (!cap) { await playing; return; }
+    let timer;
+    await Promise.race([playing, new Promise(resolve => { timer = setTimeout(resolve, cap); })]);
+    clearTimeout(timer);
+    this.animator.stop();
+    await playing.catch(() => {});
+    const tail = this.runtime.laugh_tail_action;
+    if (tail) { try { await this.animator.play(tail); } catch { /* 没有这个动作就跳过 */ } }
+  }
+
+  // 用户点了「不对，搞错了」：奶蛙歪头想一下再回去待机
+  dismissed() {
+    if (this.running) return;
+    this.enqueue(() => this.animator.play('think'), {interruptible: true});
   }
 
   cleaned(result) {

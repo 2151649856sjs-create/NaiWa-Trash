@@ -24,7 +24,7 @@ url = "2"
 walkdir = "2"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_UI_Shell", "Win32_Foundation"] }
+windows-sys = { version = "0.61", features = ["Win32_UI_Shell", "Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
 windows = { version = "0.62", features = ["Win32_UI_Shell", "Win32_System_Com", "Win32_System_SystemServices"] }
 
 # Compile-time dylibs must retain their Mach-O alignment on Xcode 27.
