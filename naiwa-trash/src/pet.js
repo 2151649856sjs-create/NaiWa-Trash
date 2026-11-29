@@ -1,6 +1,6 @@
 import {invoke} from '@tauri-apps/api/core';
 import {listen} from '@tauri-apps/api/event';
-import {getCurrentWindow, currentMonitor, primaryMonitor} from '@tauri-apps/api/window';
+import {getCurrentWindow} from '@tauri-apps/api/window';
 import {LogicalSize, PhysicalPosition, PhysicalSize} from '@tauri-apps/api/dpi';
 import defaults from '../config/defaults.json';
 import {FrameAnimator} from './animator.js';
@@ -104,13 +104,11 @@ async function main() {
   const confirmName = document.querySelector('#confirm-name');
   let summon = null;
   // 跑向文件：优先用后端 UIA 找到的图标矩形，找不到才退回鼠标位置。
-  // 起点贴边、路程与时长由后端算（那边拿显示器信息更可靠）。
+  // 落点、贴边起点、跑动时长都由后端算（那边拿显示器信息更可靠，且统一物理像素）。
   async function runToFile(notice) {
     const cfg = defaults.runtime.summon;
     const size = await windowHandle.outerSize();
-    const monitor = (await currentMonitor().catch(() => null))
-      || (await primaryMonitor().catch(() => null));
-    const scale = monitor ? monitor.scaleFactor : 1;
+    const scale = await windowHandle.scaleFactor();
     const target = notice.icon
       ? { cx: (notice.icon.left + notice.icon.right) / 2, cy: notice.icon.bottom }
       : { cx: notice.x, cy: notice.y };
@@ -118,19 +116,10 @@ async function main() {
     const petHeight = parseFloat(
       getComputedStyle(document.documentElement).getPropertyValue('--pet-height')) || 208;
     const petTop = size.height - (petHeight + 14) * scale;
-    let tx = target.cx - size.width / 2;
-    let ty = target.cy + cfg.landing_gap * scale - petTop;
-    if (monitor) {
-      const minX = monitor.position.x + 6;
-      const maxX = monitor.position.x + monitor.size.width - size.width - 6;
-      const minY = monitor.position.y + 6;
-      const maxY = monitor.position.y + monitor.size.height - size.height - 6;
-      tx = Math.min(Math.max(tx, minX), Math.max(minX, maxX));
-      ty = Math.min(Math.max(ty, minY), Math.max(minY, maxY));
-    }
     await controller.runTo(() => invoke('run_in', {
       spec: {
-        tx: Math.round(tx), ty: Math.round(ty),
+        tx: Math.round(target.cx - size.width / 2),
+        ty: Math.round(target.cy + cfg.landing_gap * scale - petTop),
         speed: cfg.run_speed, min_ms: cfg.run_min_ms, max_ms: cfg.run_max_ms,
       },
     }), cfg.look_ms, cfg.point_ms);
@@ -145,13 +134,17 @@ async function main() {
     const pos = await windowHandle.outerPosition();
     const scale = await windowHandle.scaleFactor();
     const want = Math.round(BOX_HEIGHT * scale);
-    const monitor = (await currentMonitor().catch(() => null))
-      || (await primaryMonitor().catch(() => null));
+    // 屏幕范围从后端拿（物理像素，和 UIA 的图标坐标同一套单位）
+    const bounds = await invoke('display_bounds').catch(() => []);
+    const screen = bounds.length
+      ? bounds.find(b => pos.x >= b[0] && pos.x < b[0] + b[2])
+        || bounds[0]
+      : null;
     let extra = want;
     let up = want;
-    if (monitor) {
-      const roomAbove = pos.y - monitor.position.y - 8;
-      const roomBelow = (monitor.position.y + monitor.size.height) - (pos.y + size.height) - 8;
+    if (screen) {
+      const roomAbove = pos.y - screen[1] - 8;
+      const roomBelow = (screen[1] + screen[3]) - (pos.y + size.height) - 8;
       if (roomAbove >= want) { extra = want; up = want; }
       else if (roomBelow >= want) { extra = want; up = 0; }
       else { extra = Math.max(0, Math.min(want, roomAbove + roomBelow)); up = Math.max(0, Math.min(roomAbove, extra)); }
