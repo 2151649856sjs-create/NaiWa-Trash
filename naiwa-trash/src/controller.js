@@ -2,14 +2,21 @@ import {IdleStateMachine} from './idle-state-machine.js';
 import {fartDurationMs} from './fart-duration.js';
 
 export class PetController {
-  constructor({animator, shredder, gas, runtime, recycle, notify, showBusy}) {
-    Object.assign(this, {animator, shredder, gas, runtime, recycle, notify, showBusy});
+  constructor({animator, shredder, gas, runtime, recycle, notify, showBusy, onHit}) {
+    Object.assign(this, {animator, shredder, gas, runtime, recycle, notify, showBusy, onHit});
     this.queue = [];
     this.running = false;
     this.current = null;
     this.hovering = false;
     this.mode = 'idle';
     this.idleState = new IdleStateMachine(animator, runtime.idle, notify);
+    // 鼠标互动状态
+    this.hitCount = 0;
+    this.lastHitAt = 0;
+    this.laughing = false;
+    this.interrupted = false;
+    this.asking = false;
+    this.pokePending = false;
   }
 
   idle() {
@@ -73,8 +80,8 @@ export class PetController {
     await playing.catch(() => {});
   }
 
-  // 被右键召唤：一路小跑过去，站定了低头打量一下
-  async runTo(glide, lookMs) {
+  // 被右键召唤：一路小跑过去，站定了低头打量一下，然后举手指着那个文件
+  async runTo(glide, lookMs, pointMs) {
     this.hovering = false;
     this.interrupt();
     this.idleState.stop();
@@ -90,6 +97,8 @@ export class PetController {
         await running.catch(() => {});
       }
       await this.playFor('think', lookMs);
+      // 低头看完了，抬起手来指着那个文件，以示"我指的是这个"
+      await this.playFor('point', pointMs);
     } finally {
       this.running = false;
       this.showBusy(false);
@@ -97,15 +106,36 @@ export class PetController {
   }
 
   // 看清了 → 抬头 → 就这么盯着你等回答（眨眼循环，直到被确认或取消打断）
+  // 期间被戳，它会歪头看你一眼，然后继续等——询问不取消。
   askAndWait(askMs) {
+    this.asking = true;
     this.enqueue(async () => {
-      await this.playFor('surprised', askMs);
-      await this.animator.play('blink', {loop: true});
+      const combo = this.runtime.interaction.combo_action;
+      try {
+        await this.playFor('surprised', askMs);
+        while (this.asking) {
+          if (this.pokePending) {
+            this.pokePending = false;
+            await this.animator.play(combo);
+            continue;
+          }
+          const completed = await this.animator.play('blink', {loop: true});
+          if (completed) break;
+          if (!this.asking) break;
+          if (this.pokePending) {
+            this.pokePending = false;
+            await this.animator.play(combo);
+          }
+        }
+      } finally {
+        this.asking = false;
+      }
     }, {interruptible: true});
   }
 
   feed(token, count) {
     this.hovering = false;
+    this.asking = false;
     this.interrupt();
     this.enqueue(async () => {
       this.notify('正在接住 ' + count + ' 项文件…');
@@ -129,21 +159,30 @@ export class PetController {
 
   // 大笑：素材本身约 5.6 秒，但配音更长，play() 会一直循环到音频结束。
   // 这里按 laugh_max_ms 硬截断，再补一个收尾动作，免得笑到一半僵住。
+  // 期间被鼠标连击打断时（interrupted），直接收工，不补收尾动作。
   async laugh(id) {
     const cap = this.runtime.laugh_max_ms;
+    this.laughing = true;
+    this.interrupted = false;
     const playing = this.animator.play(id);
-    if (!cap) { await playing; return; }
-    let timer;
-    await Promise.race([playing, new Promise(resolve => { timer = setTimeout(resolve, cap); })]);
-    clearTimeout(timer);
-    this.animator.stop();
-    await playing.catch(() => {});
+    try {
+      if (!cap) { await playing; return; }
+      let timer;
+      await Promise.race([playing, new Promise(resolve => { timer = setTimeout(resolve, cap); })]);
+      clearTimeout(timer);
+      this.animator.stop();
+      await playing.catch(() => {});
+    } finally {
+      this.laughing = false;
+    }
+    if (this.interrupted) return;
     const tail = this.runtime.laugh_tail_action;
     if (tail) { try { await this.animator.play(tail); } catch { /* 没有这个动作就跳过 */ } }
   }
 
   // 用户点了「不对，搞错了」：先把"等你回答"的眨眼停掉，再歪头想一下
   dismissed() {
+    this.asking = false;
     this.interrupt();
     this.enqueue(() => this.animator.play('think'), {interruptible: true});
   }
@@ -158,8 +197,39 @@ export class PetController {
     }, {interruptible: true});
   }
 
+  // —— 鼠标互动 ——
+  // 单击：受惊一下。
+  // 连击：连着戳它，从受惊变成歪头盯着你看（"你到底想干嘛"）。
+  // 连打：正在大笑时连着戳，就把笑声打断，改成歪头看你，不再傻笑。
   clicked() {
+    const now = Date.now();
+    const cfg = this.runtime.interaction;
+    // 超过间隔就算新的一串点击
+    if (now - this.lastHitAt > cfg.combo_window_ms) this.hitCount = 0;
+    this.hitCount += 1;
+    this.lastHitAt = now;
+
+    const combo = this.hitCount;
+    this.onHit?.(combo);
+
+    // 正在大笑 → 连着戳就把笑声打断
+    if (this.laughing && combo >= cfg.combo_break) {
+      this.interrupted = true;
+      this.animator.stop();
+      const taunts = cfg.hit_taunts;
+      this.notify(taunts[Math.min(combo - cfg.combo_break, taunts.length - 1)]);
+      this.enqueue(() => this.animator.play(cfg.combo_action), {interruptible: true});
+      return;
+    }
+    // 正在等你回答：戳一下它歪头看你一眼，询问照旧，不取消
+    if (this.asking) {
+      this.pokePending = true;
+      this.interrupt();
+      return;
+    }
     if (this.running) return;
-    this.enqueue(() => this.animator.play(this.runtime.interaction.click_action));
+    // 单击受惊，连续戳则变成歪头盯着你看
+    const action = combo >= 2 ? cfg.combo_action : cfg.click_action;
+    this.enqueue(() => this.animator.play(action), {interruptible: true});
   }
 }

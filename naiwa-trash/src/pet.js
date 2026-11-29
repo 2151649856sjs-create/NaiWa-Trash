@@ -22,6 +22,19 @@ function notify(message) {
   toastTimer = setTimeout(() => toast.classList.remove('shown'), defaults.runtime.toast_duration_ms);
 }
 const invokeAction = (command, args) => invoke(command, args).catch(error => notify(String(error)));
+
+// 被连戳时在奶蛙头顶冒一个计数气泡：1、2、3… 看得见自己戳了几下
+const hitMark = document.querySelector('#hit-mark');
+let hitMarkTimer;
+function showHitMark(count) {
+  if (!hitMark) return;
+  hitMark.textContent = count > 1 ? '×' + count : '!';
+  hitMark.classList.remove('shown');
+  void hitMark.offsetWidth; // 重启动画
+  hitMark.classList.add('shown');
+  clearTimeout(hitMarkTimer);
+  hitMarkTimer = setTimeout(() => hitMark.classList.remove('shown'), 900);
+}
 document.querySelector('#settings').addEventListener('click', () => invokeAction('show_settings'));
 document.querySelector('#hide').addEventListener('click', () => invokeAction('hide_pet'));
 stage.addEventListener('contextmenu', event => {
@@ -44,6 +57,7 @@ async function main() {
     shredder: new Shredder(document.querySelector('#shreds'), pet, defaults.runtime.shred),
     recycle: token => invoke('recycle_drop', {token}), notify,
     showBusy: value => stage.classList.toggle('busy', value),
+    onHit: count => showHitMark(count),
   });
   bindPetGesture(pet, {
     distance: defaults.runtime.interaction.drag_threshold_px,
@@ -119,7 +133,7 @@ async function main() {
         tx: Math.round(tx), ty: Math.round(ty),
         speed: cfg.run_speed, min_ms: cfg.run_min_ms, max_ms: cfg.run_max_ms,
       },
-    }), cfg.look_ms);
+    }), cfg.look_ms, cfg.point_ms);
   }
 
   // 气泡要地方落脚：优先把窗口向上"长高"（奶蛙屏幕位置不变）；

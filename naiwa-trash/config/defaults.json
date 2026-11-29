@@ -23,6 +23,7 @@
       "run_max_ms": 3200,
       "landing_gap": 6,
       "look_ms": 1500,
+      "point_ms": 2000,
       "ask_ms": 1200
     },
     "shred": {
@@ -81,7 +82,15 @@
     },
     "interaction": {
       "drag_threshold_px": 6,
-      "click_action": "surprised"
+      "click_action": "surprised",
+      "combo_action": "think",
+      "combo_window_ms": 700,
+      "combo_break": 3,
+      "hit_taunts": [
+        "别戳啦！痒！",
+        "喂喂喂，别戳了！",
+        "再戳我可要放屁了！"
+      ]
     },
     "feed_reaction": "laugh",
     "fart": {

@@ -129,6 +129,41 @@
         }
       ]
     },
+    "point": {
+      "label": "举手指点",
+      "frames": [
+        "frames/wave/02.png",
+        "frames/wave/01.png",
+        "frames/wave/00.png",
+        "frames/wave/03.png"
+      ],
+      "sequence": [
+        {
+          "frame": 0,
+          "duration": 450
+        },
+        {
+          "frame": 1,
+          "duration": 200
+        },
+        {
+          "frame": 0,
+          "duration": 450
+        },
+        {
+          "frame": 1,
+          "duration": 200
+        },
+        {
+          "frame": 0,
+          "duration": 320
+        },
+        {
+          "frame": 3,
+          "duration": 300
+        }
+      ]
+    },
     "blink": {
       "label": "眨眼",
       "frames": [
