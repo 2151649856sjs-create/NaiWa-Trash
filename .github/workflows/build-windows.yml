@@ -3,7 +3,7 @@ name: Build Windows Installer
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, windows-build]
     paths:
       - 'naiwa-trash/**'
       - '.github/workflows/build-windows.yml'
@@ -64,7 +64,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: win-build-${{ github.run_number }}
-          name: 奶蛙回收站 Windows 自建版 #${{ github.run_number }}
+          name: "奶蛙回收站 Windows 自建版 ${{ github.run_number }}"
           body: |
             由 GitHub Actions 在 windows-latest 上从源码自动构建。
             上游项目：https://github.com/LiuYan-89937/NaiWa-Trash
