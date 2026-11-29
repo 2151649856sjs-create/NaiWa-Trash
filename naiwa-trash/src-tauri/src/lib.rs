@@ -187,7 +187,7 @@ struct RunSpec { tx: f64, ty: f64, speed: f64, min_ms: u64, max_ms: u64 }
 async fn run_in(window: WebviewWindow, spec: RunSpec) -> Result<(), String> {
     only_window(&window, "pet")?;
     let size = window.outer_size().map_err(|e| e.to_string())?;
-    // current_monitor() 在窗口刚显示时经常拿到空值，改为按目标点自己匹配显示器
+    // 显示器信息在某些环境下拿不到，用系统主屏尺寸兜底，保证边缘起跑一定成立
     let monitors = window.available_monitors().unwrap_or_default();
     let monitor = monitors.into_iter().find(|m| {
         let p = m.position();
@@ -195,29 +195,35 @@ async fn run_in(window: WebviewWindow, spec: RunSpec) -> Result<(), String> {
         spec.tx >= p.x as f64 && spec.tx < (p.x + s.width as i32) as f64
             && spec.ty >= p.y as f64 && spec.ty < (p.y + s.height as i32) as f64
     }).or_else(|| window.available_monitors().ok().and_then(|l| l.into_iter().next()));
+    let (mon_x, mon_y, mon_w, mon_h) = match monitor {
+        Some(m) => (m.position().x as f64, m.position().y as f64,
+                    m.size().width as f64, m.size().height as f64),
+        None => unsafe {
+            use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN};
+            (0.0, 0.0, GetSystemMetrics(SM_CXSCREEN) as f64, GetSystemMetrics(SM_CYSCREEN) as f64)
+        },
+    };
     tauri::async_runtime::spawn_blocking(move || {
         let mut from = window.outer_position().map_err(|e| e.to_string())?;
         // 挑最近的屏幕边，把起点贴上去
-        if let Some(m) = monitor {
-            let mp = m.position();
-            let msize = m.size();
+        {
+            let right = mon_x + mon_w;
+            let bottom = mon_y + mon_h;
             let cx = spec.tx + size.width as f64 / 2.0;
             let cy = spec.ty + size.height as f64 / 2.0;
-            let right = (mp.x + msize.width as i32) as f64;
-            let bottom = (mp.y + msize.height as i32) as f64;
             let gaps = [
-                (cx - mp.x as f64, 'l'),
+                (cx - mon_x, 'l'),
                 (right - cx, 'r'),
-                (cy - mp.y as f64, 't'),
+                (cy - mon_y, 't'),
                 (bottom - cy, 'b'),
             ];
             let mut side = 'l';
             let mut best = f64::MAX;
             for (gap, s) in gaps { if gap < best { best = gap; side = s; } }
             let start = match side {
-                'l' => (mp.x as f64, spec.ty),
+                'l' => (mon_x, spec.ty),
                 'r' => (right - size.width as f64, spec.ty),
-                't' => (spec.tx, mp.y as f64),
+                't' => (spec.tx, mon_y),
                 _ => (spec.tx, bottom - size.height as f64),
             };
             if window.set_position(tauri::PhysicalPosition::new(start.0 as i32, start.1 as i32)).is_ok() {
