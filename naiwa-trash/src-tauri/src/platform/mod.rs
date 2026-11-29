@@ -24,6 +24,13 @@ pub fn cursor_position() -> Option<(f64, f64)> { windows::cursor_position() }
 #[cfg(target_os = "macos")]
 pub fn cursor_position() -> Option<(f64, f64)> { None }
 
+/// 所有显示器的物理像素矩形 (left, top, width, height)。
+#[cfg(target_os = "windows")]
+pub fn display_bounds() -> Vec<(f64, f64, f64, f64)> { windows::display_bounds() }
+
+#[cfg(target_os = "macos")]
+pub fn display_bounds() -> Vec<(f64, f64, f64, f64)> { Vec::new() }
+
 /// 文件图标在屏幕上的矩形（物理像素），靠 UI Automation 按名字找。
 #[cfg(target_os = "windows")]
 pub fn icon_rect(name: &str) -> Option<(f64, f64, f64, f64)> { windows::icon_rect(name) }
