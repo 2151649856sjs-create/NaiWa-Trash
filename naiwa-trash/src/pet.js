@@ -147,10 +147,12 @@ async function main() {
       if (up > 0) await windowHandle.setPosition(new PhysicalPosition(pos.x, pos.y - up));
       boxLift = { extra, up };
     }
+    stage.classList.add('asking'); // 问话时收起工具栏，别抢注意力
     confirmBox.classList.add('shown');
   }
   async function closeBox() {
     confirmBox.classList.remove('shown');
+    stage.classList.remove('asking');
     if (!boxLift) return;
     const { extra, up } = boxLift;
     boxLift = null;
