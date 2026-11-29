@@ -138,10 +138,12 @@ pub fn display_bounds() -> Vec<(f64, f64, f64, f64)> {
 
     let mut found: Vec<(f64, f64, f64, f64)> = Vec::new();
     unsafe {
+        // MONITORENUMPROC 本身就是 Option<fn>，直接传函数即可
+        let callback: MONITORENUMPROC = Some(callback);
         EnumDisplayMonitors(
             std::ptr::null_mut(),
             std::ptr::null_mut(),
-            Some(callback as MONITORENUMPROC),
+            callback,
             &mut found as *mut Vec<(f64, f64, f64, f64)> as LPARAM,
         );
     }
