@@ -64,3 +64,34 @@ pub fn open_trash() -> Result<(), String> {
         .spawn().map_err(|e| e.to_string())?;
     Ok(())
 }
+
+/// 注册资源管理器右键菜单「召唤奶蛙吃掉文件」。
+/// 写在 HKCU 下，不需要管理员权限；每次启动重写一遍，程序换位置后命令会自动更正。
+pub fn register_shell_menu() -> Result<(), String> {
+    const MENU_TEXT: &str = "召唤奶蛙吃掉文件";
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let exe_str = exe.to_string_lossy().to_string();
+    let command = format!("\"{exe_str}\" --eat \"%1\"");
+    for key in [r"Software\Classes\*\shell\NaiwaEatFile",
+                r"Software\Classes\Directory\shell\NaiwaEatFile"] {
+        let root = format!("HKCU\\{key}");
+        let cmd_key = format!("{root}\\command");
+        reg(&["add", root.as_str(), "/ve", "/d", MENU_TEXT, "/f"])?;
+        reg(&["add", root.as_str(), "/v", "Icon", "/d", exe_str.as_str(), "/f"])?;
+        reg(&["add", root.as_str(), "/v", "MultiSelectModel", "/d", "Player", "/f"])?;
+        reg(&["add", cmd_key.as_str(), "/ve", "/d", command.as_str(), "/f"])?;
+    }
+    Ok(())
+}
+
+fn reg(args: &[&str]) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let status = Command::new("reg")
+        .args(args)
+        .creation_flags(CREATE_NO_WINDOW)
+        .status()
+        .map_err(|e| e.to_string())?;
+    if status.success() { Ok(()) }
+    else { Err(format!("写入右键菜单失败：reg {args:?}")) }
+}

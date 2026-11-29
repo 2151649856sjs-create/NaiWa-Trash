@@ -14,10 +14,46 @@ struct AppState {
     drops: Mutex<HashMap<String, DropGrant>>,
     settings_window: Mutex<()>,
     runtime: RuntimeConfig,
+    // 首次启动时如果带着文件参数，先存下来等前端就绪后再取走。
+    pending_launch: Mutex<Vec<PathBuf>>,
 }
 
 #[derive(Clone, serde::Serialize)]
 struct DropNotice { token: String, count: usize, x: f64, y: f64 }
+
+#[derive(Clone, serde::Serialize)]
+struct SummonNotice { token: String, count: usize, name: String }
+
+// 右键菜单传进来的是 --eat "C:\path\a.txt"，直接双击启动时没有路径。
+fn paths_from_args(argv: &[String]) -> Vec<PathBuf> {
+    argv.iter().skip(1)
+        .filter(|arg| !arg.starts_with('-'))
+        .map(PathBuf::from)
+        .filter(|path| path.exists())
+        .collect()
+}
+
+fn file_label(paths: &[PathBuf]) -> String {
+    paths.first().and_then(|path| path.file_name())
+        .map(|name| name.to_string_lossy().to_string())
+        .unwrap_or_else(|| "这个文件".into())
+}
+
+// 被右键召唤：登记一次投喂授权，把奶蛙叫出来并让前端弹确认气泡。
+fn dispatch_summon(app: &AppHandle, paths: Vec<PathBuf>) {
+    if paths.is_empty() { let _ = show_pet(app); return; }
+    let state = app.state::<AppState>();
+    let token = uuid::Uuid::new_v4().to_string();
+    let count = paths.len();
+    let name = file_label(&paths);
+    {
+        let Ok(mut grants) = state.drops.lock() else { return };
+        grants.retain(|_, grant| now().saturating_sub(grant.issued_at) <= state.runtime.drop_ttl_seconds);
+        grants.insert(token.clone(), DropGrant { paths, issued_at: now() });
+    }
+    let _ = show_pet(app);
+    let _ = app.emit_to("pet", "summon-files", SummonNotice { token, count, name });
+}
 
 fn only_window(window: &WebviewWindow, label: &str) -> Result<(), String> {
     if window.label() == label { Ok(()) } else { Err("此操作不适用于当前窗口。".into()) }
@@ -118,6 +154,20 @@ fn show_pet(app: &AppHandle) -> Result<(), String> {
 #[tauri::command]
 fn exit_app(app: AppHandle) { app.exit(0); }
 
+// 前端就绪后主动来取：首次启动带文件参数时，确认气泡就靠它弹出来。
+#[tauri::command]
+fn take_launch_request(state: State<'_, AppState>) -> Option<SummonNotice> {
+    let mut pending = state.pending_launch.lock().ok()?;
+    if pending.is_empty() { return None; }
+    let paths: Vec<PathBuf> = std::mem::take(&mut *pending);
+    let token = uuid::Uuid::new_v4().to_string();
+    let count = paths.len();
+    let name = file_label(&paths);
+    let mut grants = state.drops.lock().ok()?;
+    grants.insert(token.clone(), DropGrant { paths, issued_at: now() });
+    Some(SummonNotice { token, count, name })
+}
+
 fn monitor(app: AppHandle, service: Arc<Mutex<Service>>, seconds: u64) {
     std::thread::spawn(move || loop {
         std::thread::sleep(Duration::from_secs(seconds));
@@ -136,8 +186,8 @@ fn monitor(app: AppHandle, service: Arc<Mutex<Service>>, seconds: u64) {
 
 pub fn run() {
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            let _ = show_pet(app);
+        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            dispatch_summon(app, paths_from_args(&argv));
         }))
         .plugin(tauri_plugin_window_state::Builder::default()
             .with_state_flags(tauri_plugin_window_state::StateFlags::POSITION).build())
@@ -147,10 +197,16 @@ pub fn run() {
             let defaults: Defaults = serde_json::from_str(include_str!("../../config/defaults.json"))?;
             defaults.settings.validate().map_err(std::io::Error::other)?;
             let runtime = defaults.runtime.clone();
+            let launch_paths = paths_from_args(&std::env::args().collect::<Vec<_>>());
             let store = store::Store::new(app.path().app_data_dir()?).map_err(std::io::Error::other)?;
             let service = Arc::new(Mutex::new(Service::new(store, defaults).map_err(std::io::Error::other)?));
             app.manage(AppState { service: service.clone(), drops: Mutex::new(HashMap::new()),
-                settings_window: Mutex::new(()), runtime: runtime.clone() });
+                settings_window: Mutex::new(()), runtime: runtime.clone(),
+                pending_launch: Mutex::new(launch_paths) });
+            // 每次启动都重写一遍右键菜单：程序挪了位置，注册的命令也能跟着更正。
+            if let Err(error) = platform::register_shell_menu() {
+                eprintln!("{error}");
+            }
             use tauri::{menu::{Menu, MenuItem}, tray::TrayIconBuilder};
             let settings = MenuItem::with_id(app, "settings", "设置与清理", true, None::<&str>)?;
             let show = MenuItem::with_id(app, "show", "显示奶蛙", true, None::<&str>)?;
@@ -195,7 +251,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_state, refresh_trash, save_settings, recycle_drop, discard_drop,
-            clean_now, open_trash, show_settings, hide_pet, exit_app
+            clean_now, open_trash, show_settings, hide_pet, exit_app, take_launch_request
         ])
         .run(tauri::generate_context!())
         .expect("奶蛙回收站启动失败");

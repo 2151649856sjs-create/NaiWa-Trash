@@ -8,3 +8,19 @@
 #stage:hover .toolbar,#stage.hovering .toolbar{opacity:1}button{border:0;border-radius:50%;width:26px;height:26px;background:transparent;color:#48563d;font-size:17px;cursor:pointer}button:hover{background:#dee7c9}#move{cursor:grab}
 #toast{position:absolute;top:10px;left:12px;right:12px;z-index:4;background:#fff1a2f2;color:#32662c;border:1px solid #e6cd54;padding:10px 13px;border-radius:13px;font-size:12px;line-height:1.45;text-align:center;opacity:0;transform:translateY(5px);transition:opacity .18s,transform .18s;white-space:pre-line;max-height:110px;overflow:auto;pointer-events:none}
 #toast.shown{opacity:1;transform:translateY(0)}#stage.hovering .toolbar{background:#e9f4d6}
+
+/* 右键召唤时的确认气泡：贴在奶蛙上方，问一句「是它吗？」 */
+#confirm{position:absolute;top:6px;left:10px;right:10px;z-index:7;display:none;
+  background:#fffdf3f5;border:1px solid #dee3c6;border-radius:14px;padding:11px 12px 10px;
+  box-shadow:0 8px 26px #33421f2b;text-align:left}
+#confirm.shown{display:block;animation:confirm-in .16s ease-out}
+@keyframes confirm-in{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:translateY(0)}}
+#confirm .ask{margin:0;font-size:15px;font-weight:600;line-height:1.2;color:#2c3a22}
+#confirm .name{margin:3px 0 9px;font-size:11px;line-height:1.3;color:#6d7a59;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#confirm .acts{display:flex;gap:7px}
+#confirm button{width:auto;height:30px;border-radius:9px;font-size:12px;padding:0 8px;flex:1;
+  background:#eef2e1;color:#48563d;font-weight:500;transition:background .12s}
+#confirm button:hover{background:#e2e9ce}
+#confirm #confirm-yes{background:#3f6b31;color:#f8fceb;font-weight:600}
+#confirm #confirm-yes:hover{background:#365c2a}

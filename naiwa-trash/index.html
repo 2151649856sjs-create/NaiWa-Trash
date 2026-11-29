@@ -3,6 +3,14 @@
 <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>奶蛙回收站</title></head>
 <body>
 <main id="stage">
+  <div id="confirm" role="dialog" aria-modal="true" aria-label="确认要吃哪个文件">
+    <p class="ask">是它吗？</p>
+    <p class="name" id="confirm-name"></p>
+    <div class="acts">
+      <button id="confirm-yes" type="button">是的，就是它</button>
+      <button id="confirm-no" type="button">不对，搞错了</button>
+    </div>
+  </div>
   <div id="toast" role="status" aria-live="polite"></div>
   <canvas id="gas" aria-hidden="true"></canvas>
   <canvas id="shreds" aria-hidden="true"></canvas>

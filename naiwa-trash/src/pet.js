@@ -85,11 +85,49 @@ async function main() {
     if (hit(payload.x, payload.y)) controller.feed(payload.token, payload.count);
     else invokeAction('discard_drop', {token: payload.token});
   }));
+  // —— 右键「召唤奶蛙吃掉文件」后的确认闸门 ——
+  const confirmBox = document.querySelector('#confirm');
+  const confirmName = document.querySelector('#confirm-name');
+  let summon = null;
+  function askConfirm(notice) {
+    summon = notice;
+    confirmName.textContent = notice.count > 1
+      ? notice.name + ' 等 ' + notice.count + ' 项'
+      : notice.name;
+    confirmBox.classList.add('shown');
+    windowHandle.setFocus().catch(() => {});
+  }
+  function closeConfirm() {
+    confirmBox.classList.remove('shown');
+    summon = null;
+  }
+  function decide(eat) {
+    const notice = summon;
+    if (!notice) return;
+    closeConfirm();
+    if (eat) controller.feed(notice.token, notice.count);
+    else {
+      invokeAction('discard_drop', {token: notice.token});
+      notify('好，那这个先不动。');
+    }
+  }
+  document.querySelector('#confirm-yes').addEventListener('click', () => decide(true));
+  document.querySelector('#confirm-no').addEventListener('click', () => decide(false));
+  window.addEventListener('keydown', event => {
+    if (!summon) return;
+    if (event.key === 'Enter') { event.preventDefault(); decide(true); }
+    else if (event.key === 'Escape') { event.preventDefault(); decide(false); }
+  });
+
+  cleanup.push(await listen('summon-files', ({payload}) => askConfirm(payload)));
   cleanup.push(await listen('cleanup-complete', ({payload}) => controller.cleaned(payload)));
   cleanup.push(await listen('operation-error', ({payload}) => notify(payload)));
   cleanup.push(await listen('state-changed', ({payload}) => updateState(payload).catch(error => notify(String(error)))));
   await updateState(await invoke('get_state'));
   window.addEventListener('pagehide', () => cleanup.forEach(unlisten => unlisten()), {once: true});
+  // 首次启动就带着文件参数（第一次右键召唤）：等界面就绪再把气泡补上。
+  const launchNotice = await invoke('take_launch_request').catch(() => null);
+  if (launchNotice) askConfirm(launchNotice);
   controller.idle();
 }
 main().catch(error => notify('奶蛙启动失败：' + String(error)));

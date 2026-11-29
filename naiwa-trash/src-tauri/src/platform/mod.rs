@@ -10,6 +10,13 @@ mod windows;
 #[cfg(target_os = "windows")]
 pub use windows::{empty_all, open_trash, recycle, snapshot};
 
+/// 把「召唤奶蛙吃掉文件」挂到资源管理器右键菜单上。macOS 走 Finder 服务，另行处理。
+#[cfg(target_os = "windows")]
+pub fn register_shell_menu() -> Result<(), String> { windows::register_shell_menu() }
+
+#[cfg(target_os = "macos")]
+pub fn register_shell_menu() -> Result<(), String> { Ok(()) }
+
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 compile_error!("奶蛙回收站目前只支持 macOS 和 Windows。");
 
