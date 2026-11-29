@@ -109,6 +109,45 @@ pub fn cursor_position() -> Option<(f64, f64)> {
     Some((point.x as f64, point.y as f64))
 }
 
+/// 所有显示器的物理像素矩形 (left, top, width, height)。
+/// 直接问 Windows 要，不经过 Tauri 的显示器 API（那边在部分环境下会拿到空值，
+/// 而且受 DPI 缩放影响，算出来的边跟实际屏幕对不上）。
+pub fn display_bounds() -> Vec<(f64, f64, f64, f64)> {
+    use windows_sys::Win32::Foundation::{BOOL, LPARAM, RECT};
+    use windows_sys::Win32::Graphics::Gdi::{
+        EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO,
+    };
+
+    unsafe extern "system" fn callback(
+        monitor: HMONITOR, _dc: HDC, _rect: *mut RECT, data: LPARAM,
+    ) -> BOOL {
+        let out = &mut *(data as *mut Vec<(f64, f64, f64, f64)>);
+        let mut info: MONITORINFO = std::mem::zeroed();
+        info.cbSize = size_of::<MONITORINFO>() as u32;
+        if GetMonitorInfoW(monitor, &mut info) != 0 {
+            let r = info.rcMonitor;
+            out.push((
+                r.left as f64,
+                r.top as f64,
+                (r.right - r.left) as f64,
+                (r.bottom - r.top) as f64,
+            ));
+        }
+        1
+    }
+
+    let mut found: Vec<(f64, f64, f64, f64)> = Vec::new();
+    unsafe {
+        EnumDisplayMonitors(
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            Some(callback),
+            &mut found as *mut Vec<(f64, f64, f64, f64)> as LPARAM,
+        );
+    }
+    found
+}
+
 /// 真正去屏幕上看这个文件在哪：用 UI Automation 按名字找到桌面/文件夹里的那个图标，
 /// 返回它的屏幕矩形（物理像素）。找不到就返回 None，调用方退回鼠标位置。
 pub fn icon_rect(name: &str) -> Option<(f64, f64, f64, f64)> {
