@@ -112,7 +112,7 @@ pub fn cursor_position() -> Option<(f64, f64)> {
 /// 真正去屏幕上看这个文件在哪：用 UI Automation 按名字找到桌面/文件夹里的那个图标，
 /// 返回它的屏幕矩形（物理像素）。找不到就返回 None，调用方退回鼠标位置。
 pub fn icon_rect(name: &str) -> Option<(f64, f64, f64, f64)> {
-    use windows::core::VARIANT;
+    use windows::Win32::System::Variant::VARIANT;
     use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED};
     use windows::Win32::UI::Accessibility::{
         CUIAutomation, IUIAutomation, TreeScope_Descendants, UIA_NamePropertyId,
