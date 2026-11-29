@@ -187,7 +187,14 @@ struct RunSpec { tx: f64, ty: f64, speed: f64, min_ms: u64, max_ms: u64 }
 async fn run_in(window: WebviewWindow, spec: RunSpec) -> Result<(), String> {
     only_window(&window, "pet")?;
     let size = window.outer_size().map_err(|e| e.to_string())?;
-    let monitor = window.current_monitor().map_err(|e| e.to_string())?;
+    // current_monitor() 在窗口刚显示时经常拿到空值，改为按目标点自己匹配显示器
+    let monitors = window.available_monitors().unwrap_or_default();
+    let monitor = monitors.into_iter().find(|m| {
+        let p = m.position();
+        let s = m.size();
+        spec.tx >= p.x as f64 && spec.tx < (p.x + s.width as i32) as f64
+            && spec.ty >= p.y as f64 && spec.ty < (p.y + s.height as i32) as f64
+    }).or_else(|| window.available_monitors().ok().and_then(|l| l.into_iter().next()));
     tauri::async_runtime::spawn_blocking(move || {
         let mut from = window.outer_position().map_err(|e| e.to_string())?;
         // 挑最近的屏幕边，把起点贴上去
