@@ -7,7 +7,8 @@ use windows::{core::PCWSTR, Win32::{
         FOF_NO_UI, FOFX_RECYCLEONDELETE, FOFX_ADDUNDORECORD, FOFX_EARLYFAILURE},
 }};
 use windows_sys::Win32::UI::Shell::{
-    SHEmptyRecycleBinW, SHQueryRecycleBinW, SHQUERYRBINFO,
+    SHEmptyRecycleBinW, SHQueryRecycleBinW, SHQUERYRBINFO, SHFileOperationW, SHFILEOPSTRUCTW,
+    FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT,
     SHERB_NOCONFIRMATION, SHERB_NOPROGRESSUI, SHERB_NOSOUND,
 };
 
@@ -30,6 +31,40 @@ impl Drop for ComApartment {
 }
 
 pub fn recycle(path: &Path) -> Result<(), String> {
+    match recycle_with_file_operation(path) {
+        Ok(()) => Ok(()),
+        Err(first) => {
+            // IFileOperation 在某些精简/受限的 Windows 环境里会直接失败，
+            // 退回老牌的 SHFileOperation（同样是移入回收站）。
+            match recycle_with_shfileoperation(path) {
+                Ok(()) => Ok(()),
+                Err(second) => Err(format!("{first}；回退也失败：{second}")),
+            }
+        }
+    }
+}
+
+fn recycle_with_shfileoperation(path: &Path) -> Result<(), String> {
+    let mut wide: Vec<u16> = path.as_os_str().encode_wide().collect();
+    wide.push(0);
+    wide.push(0); // 路径列表以双 null 结尾
+    let mut op = SHFILEOPSTRUCTW {
+        hwnd: std::ptr::null_mut(),
+        wFunc: FO_DELETE,
+        pFrom: wide.as_ptr(),
+        pTo: std::ptr::null(),
+        fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI) as u16,
+        fAnyOperationsAborted: 0,
+        hNameMappings: std::ptr::null_mut(),
+        lpszProgressTitle: std::ptr::null(),
+    };
+    let code = unsafe { SHFileOperationW(&mut op as *mut SHFILEOPSTRUCTW as *const SHFILEOPSTRUCTW) };
+    if code != 0 { return Err(format!("SHFileOperation 返回 {code}")); }
+    if op.fAnyOperationsAborted != 0 { return Err("回收被系统中止".into()); }
+    Ok(())
+}
+
+fn recycle_with_file_operation(path: &Path) -> Result<(), String> {
     let wide: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
     // Recycle-only Shell semantics: unavailable Recycle Bin is an error, not a permanent delete.
     unsafe {

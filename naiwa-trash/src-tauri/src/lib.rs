@@ -107,7 +107,8 @@ async fn recycle_drop(window: WebviewWindow, app: AppHandle, state: State<'_, Ap
     trace(&format!("准备回收 {} 条路径", grant.paths.len()));
     let result = operate(app, state.service.clone(), move |service| Ok(service.feed(grant.paths))).await;
     match &result {
-        Ok(receipt) => trace(&format!("回收完成 accepted={:?} 失败数={}", receipt.accepted, receipt.failures.len())),
+        Ok(receipt) => trace(&format!("回收完成 accepted={:?} 失败={:?}", receipt.accepted,
+            receipt.failures.iter().map(|f| format!("{}：{}", f.name, f.message)).collect::<Vec<_>>())),
         Err(error) => trace(&format!("回收失败：{error}")),
     }
     result
