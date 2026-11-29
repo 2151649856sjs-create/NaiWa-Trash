@@ -180,9 +180,16 @@ fn show_pet(app: &AppHandle) -> Result<(), String> {
 fn exit_app(app: AppHandle) { app.exit(0); }
 
 #[derive(Clone, serde::Deserialize)]
-struct RunSpec { tx: f64, ty: f64, speed: f64, min_ms: u64, max_ms: u64 }
+struct RunSpec {
+    // 目标图标的屏幕坐标（物理像素，UIA 给的就是这个）
+    cx: f64, cy: f64,
+    // 奶蛙头顶距离图标底部多远（物理像素）
+    gap: f64,
+    speed: f64, min_ms: u64, max_ms: u64,
+}
 
 // 一次搞定"从屏幕外跑进来 + 跑到目标"：窗口几何全在 Rust 里算，不依赖前端的显示器 API。
+// 全部使用物理像素，前端只负责给出目标点的物理坐标。
 #[tauri::command]
 async fn run_in(window: WebviewWindow, spec: RunSpec) -> Result<(), String> {
     only_window(&window, "pet")?;
@@ -190,22 +197,34 @@ async fn run_in(window: WebviewWindow, spec: RunSpec) -> Result<(), String> {
     // 显示器信息直接问 Windows 要（物理像素，不受 DPI 缩放影响）。
     let bounds = platform::display_bounds();
     let monitor = bounds.iter().find(|b| {
-        spec.tx >= b.0 && spec.tx < b.0 + b.2
-            && spec.ty >= b.1 && spec.ty < b.1 + b.3
+        spec.cx >= b.0 && spec.cx < b.0 + b.2
+            && spec.cy >= b.1 && spec.cy < b.1 + b.3
     }).or_else(|| bounds.first()).copied();
     tauri::async_runtime::spawn_blocking(move || {
         let mut from = window.outer_position().map_err(|e| e.to_string())?;
         // 目标所在屏幕（拿不到就用主屏兜底）
-        let (mon_x, mon_y, mon_w, _mon_h) = monitor.unwrap_or((0.0, 0.0, 1920.0, 1080.0));
+        let (mon_x, mon_y, mon_w, mon_h) = monitor.unwrap_or((0.0, 0.0, 1920.0, 1080.0));
         let right = mon_x + mon_w;
+        let bottom = mon_y + mon_h;
         let w = size.width as f64;
+        let h = size.height as f64;
+        // 奶蛙在窗口里贴着底部：窗口底部留 14px 内边距 + 身体高度。
+        // 身体高度与窗口高度的比例是固定的（见 config/defaults.json 的 pet 段），
+        // 这里按同样的比例从实际窗口尺寸反推，保证缩放后依然对得准。
+        let body = h * 0.738;
+        // 窗口左上角：横向对准图标中心，纵向让奶蛙站在图标下方
+        let tx = spec.cx - w / 2.0;
+        let ty = spec.cy + spec.gap - (h - body);
+        // 别让它跑出屏幕
+        let tx = tx.clamp(mon_x, (mon_x + mon_w - w).max(mon_x));
+        let ty = ty.clamp(mon_y, (bottom - h).max(mon_y));
 
         // 只做水平方向的进场：奶蛙从屏幕左右某一侧的外面跑进来，
         // 竖直方向始终和目标对齐，一路横穿过去。这样它始终在屏幕的同一高度，
         // 既看得见全貌，跑动距离也够长。
-        let from_left = spec.tx + w / 2.0 - mon_x <= right - (spec.tx + w / 2.0);
+        let from_left = tx + w / 2.0 - mon_x <= right - (tx + w / 2.0);
         let start_x = if from_left { mon_x - w - 8.0 } else { right + 8.0 };
-        let mut start = (start_x, spec.ty);
+        let mut start = (start_x, ty);
 
         // 先瞬移到起点，等它真的到了再开始跑
         let jumped = window.set_position(tauri::PhysicalPosition::new(start.0 as i32, start.1 as i32));
@@ -215,34 +234,30 @@ async fn run_in(window: WebviewWindow, spec: RunSpec) -> Result<(), String> {
                 .create(true).append(true)
                 .open(std::env::temp_dir().join("naiwa-run.log")).ok();
             if let Some(file) = log.as_mut() {
-                let _ = writeln!(file, "mon=({mon_x},{mon_y},{mon_w}) target=({},{}) start=({},{}) w={w} from=({},{}) jump={:?}",
-                    spec.tx as i32, spec.ty as i32, start.0 as i32, start.1 as i32,
+                let _ = writeln!(file, "mon=({mon_x},{mon_y},{mon_w},{mon_h}) icon=({},{}) win=({tx:.0},{ty:.0}) start=({},{}) w={w} h={h} from=({},{}) jump={:?}",
+                    spec.cx as i32, spec.cy as i32, start.0 as i32, start.1 as i32,
                     from.x, from.y, jumped.as_ref().err().map(|e| e.to_string()));
             }
-        }
-        if let Err(e) = &jumped {
-            let _ = std::fs::write(std::env::temp_dir().join("naiwa-run-err.log"),
-                format!("jump to ({},{}) failed: {e}\n", start.0 as i32, start.1 as i32));
         }
         if jumped.is_ok() {
             std::thread::sleep(Duration::from_millis(140));
             from = tauri::PhysicalPosition::new(start.0 as i32, start.1 as i32);
         } else {
             // 移到屏幕外被系统拒了，退回贴着屏幕边缘起跑
-            start = if from_left { (mon_x, spec.ty) } else { (right - w, spec.ty) };
+            start = if from_left { (mon_x, ty) } else { (right - w, ty) };
             if window.set_position(tauri::PhysicalPosition::new(start.0 as i32, start.1 as i32)).is_ok() {
                 std::thread::sleep(Duration::from_millis(140));
                 from = tauri::PhysicalPosition::new(start.0 as i32, start.1 as i32);
             }
         }
-        let distance = ((spec.tx - from.x as f64).powi(2) + (spec.ty - from.y as f64).powi(2)).sqrt();
+        let distance = ((tx - from.x as f64).powi(2) + (ty - from.y as f64).powi(2)).sqrt();
         let ms = ((distance / spec.speed).round() as u64).clamp(spec.min_ms, spec.max_ms).max(1);
         let steps = (ms / 16).max(1);
         for step in 1..=steps {
             let t = step as f64 / steps as f64;
             let eased = t * t * (3.0 - 2.0 * t);
-            let nx = from.x as f64 + (spec.tx - from.x as f64) * eased;
-            let ny = from.y as f64 + (spec.ty - from.y as f64) * eased;
+            let nx = from.x as f64 + (tx - from.x as f64) * eased;
+            let ny = from.y as f64 + (ty - from.y as f64) * eased;
             if window.set_position(tauri::PhysicalPosition::new(nx.round() as i32, ny.round() as i32)).is_err() {
                 return Err("移动奶蛙窗口失败。".to_string());
             }
