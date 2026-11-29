@@ -22,7 +22,20 @@ struct AppState {
 struct DropNotice { token: String, count: usize, x: f64, y: f64 }
 
 #[derive(Clone, serde::Serialize)]
-struct SummonNotice { token: String, count: usize, name: String, x: Option<f64>, y: Option<f64> }
+struct IconRect { left: f64, top: f64, right: f64, bottom: f64 }
+
+#[derive(Clone, serde::Serialize)]
+struct SummonNotice {
+    token: String, count: usize, name: String,
+    x: Option<f64>, y: Option<f64>, icon: Option<IconRect>,
+}
+
+// 去屏幕上找这个文件的图标。找不到（比如在资源管理器里但被别的窗口挡住）就返回 None。
+fn icon_rect_for(path: &std::path::Path) -> Option<IconRect> {
+    let name = path.file_name()?.to_string_lossy().to_string();
+    let (left, top, right, bottom) = platform::icon_rect(&name)?;
+    Some(IconRect { left, top, right, bottom })
+}
 
 // 右键菜单传进来的是 --eat "C:\path\a.txt"，直接双击启动时没有路径。
 fn paths_from_args(argv: &[String]) -> Vec<PathBuf> {
@@ -42,21 +55,29 @@ fn file_label(paths: &[PathBuf]) -> String {
 // 被右键召唤：登记一次投喂授权，把奶蛙叫出来并让前端弹确认气泡。
 fn dispatch_summon(app: &AppHandle, paths: Vec<PathBuf>) {
     if paths.is_empty() { let _ = show_pet(app); return; }
-    let state = app.state::<AppState>();
     let token = uuid::Uuid::new_v4().to_string();
     let count = paths.len();
     let name = file_label(&paths);
+    let probe = paths.first().cloned();
     {
+        let state = app.state::<AppState>();
         let Ok(mut grants) = state.drops.lock() else { return };
         grants.retain(|_, grant| now().saturating_sub(grant.issued_at) <= state.runtime.drop_ttl_seconds);
         grants.insert(token.clone(), DropGrant { paths, issued_at: now() });
     }
-    let _ = show_pet(app);
     let (x, y) = match platform::cursor_position() {
         Some((x, y)) => (Some(x), Some(y)),
         None => (None, None),
     };
-    let _ = app.emit_to("pet", "summon-files", SummonNotice { token, count, name, x, y });
+    let _ = show_pet(app);
+    // UIA 查找要几百毫秒，放后台算，别卡住窗口重绘
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let icon = tauri::async_runtime::spawn_blocking(move || probe.and_then(|p| icon_rect_for(&p)))
+            .await.ok().flatten();
+        let _ = app.emit_to("pet", "summon-files",
+            SummonNotice { token, count, name, x, y, icon });
+    });
 }
 
 fn only_window(window: &WebviewWindow, label: &str) -> Result<(), String> {
@@ -185,16 +206,22 @@ fn take_launch_request(state: State<'_, AppState>) -> Option<SummonNotice> {
     let mut pending = state.pending_launch.lock().ok()?;
     if pending.is_empty() { return None; }
     let paths: Vec<PathBuf> = std::mem::take(&mut *pending);
+    drop(pending);
     let token = uuid::Uuid::new_v4().to_string();
     let count = paths.len();
     let name = file_label(&paths);
-    let mut grants = state.drops.lock().ok()?;
-    grants.insert(token.clone(), DropGrant { paths, issued_at: now() });
+    let probe = paths.first().cloned();
+    {
+        let mut grants = state.drops.lock().ok()?;
+        grants.insert(token.clone(), DropGrant { paths, issued_at: now() });
+    }
     let (x, y) = match platform::cursor_position() {
         Some((x, y)) => (Some(x), Some(y)),
         None => (None, None),
     };
-    Some(SummonNotice { token, count, name, x, y })
+    // 首次启动时多等几百毫秒没关系，这里同步算，省得前端还要等第二次事件。
+    let icon = probe.as_ref().and_then(|path| icon_rect_for(path));
+    Some(SummonNotice { token, count, name, x, y, icon })
 }
 
 fn monitor(app: AppHandle, service: Arc<Mutex<Service>>, seconds: u64) {

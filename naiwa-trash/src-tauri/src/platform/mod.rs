@@ -24,6 +24,13 @@ pub fn cursor_position() -> Option<(f64, f64)> { windows::cursor_position() }
 #[cfg(target_os = "macos")]
 pub fn cursor_position() -> Option<(f64, f64)> { None }
 
+/// 文件图标在屏幕上的矩形（物理像素），靠 UI Automation 按名字找。
+#[cfg(target_os = "windows")]
+pub fn icon_rect(name: &str) -> Option<(f64, f64, f64, f64)> { windows::icon_rect(name) }
+
+#[cfg(target_os = "macos")]
+pub fn icon_rect(_name: &str) -> Option<(f64, f64, f64, f64)> { None }
+
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 compile_error!("奶蛙回收站目前只支持 macOS 和 Windows。");
 

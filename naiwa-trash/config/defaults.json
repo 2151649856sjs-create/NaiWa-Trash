@@ -19,7 +19,9 @@
     "laugh_tail_action": "wave",
     "summon": {
       "run_ms": 900,
-      "landing_offset": 96
+      "run_max_ms": 1600,
+      "landing_gap": 6,
+      "look_ms": 1500
     },
     "shred": {
       "max_visible_files": 6,

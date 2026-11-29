@@ -89,15 +89,22 @@ async function main() {
   const confirmBox = document.querySelector('#confirm');
   const confirmName = document.querySelector('#confirm-name');
   let summon = null;
-  // 跑向文件：右键那一刻鼠标就停在文件上，坐标由后端带过来。
-  async function runToFile(px, py) {
+  // 跑向文件：优先用后端 UIA 找到的图标矩形，找不到才退回鼠标位置。
+  async function runToFile(notice) {
     const cfg = defaults.runtime.summon;
     const size = await windowHandle.outerSize();
+    const current = await windowHandle.outerPosition();
     const monitor = await currentMonitor();
     const scale = monitor ? monitor.scaleFactor : 1;
-    // 让奶蛙身体（窗口底部那只）停在文件右下方一点，别把文件盖住
-    let tx = px - size.width / 2;
-    let ty = py + cfg.landing_offset * scale - size.height * 0.69;
+    const target = notice.icon
+      ? { cx: (notice.icon.left + notice.icon.right) / 2, cy: notice.icon.bottom }
+      : { cx: notice.x, cy: notice.y };
+    // 奶蛙在窗口里贴着底部，算出它头顶在窗口内的偏移，好让它正好站在图标下方
+    const petHeight = parseFloat(
+      getComputedStyle(document.documentElement).getPropertyValue('--pet-height')) || 208;
+    const petTop = size.height - (petHeight + 14) * scale;
+    let tx = target.cx - size.width / 2;
+    let ty = target.cy + cfg.landing_gap * scale - petTop;
     if (monitor) {
       const minX = monitor.position.x + 6;
       const maxX = monitor.position.x + monitor.size.width - size.width - 6;
@@ -106,9 +113,12 @@ async function main() {
       tx = Math.min(Math.max(tx, minX), Math.max(minX, maxX));
       ty = Math.min(Math.max(ty, minY), Math.max(minY, maxY));
     }
+    // 路远就跑久一点，看起来更像在赶路
+    const distance = Math.hypot(tx - current.x, ty - current.y);
+    const ms = Math.min(cfg.run_max_ms, Math.max(cfg.run_ms, Math.round(distance / 1.6)));
     await controller.runTo(() => invoke('glide_to', {
-      x: Math.round(tx), y: Math.round(ty), ms: cfg.run_ms,
-    }));
+      x: Math.round(tx), y: Math.round(ty), ms,
+    }), cfg.look_ms);
   }
 
   async function askConfirm(notice) {
@@ -117,10 +127,14 @@ async function main() {
     confirmName.textContent = notice.count > 1
       ? notice.name + ' 等 ' + notice.count + ' 项'
       : notice.name;
-    if (Number.isFinite(notice.x) && Number.isFinite(notice.y)) {
-      try { await runToFile(notice.x, notice.y); }
+    const hasTarget = notice.icon
+      ? Number.isFinite(notice.icon.left)
+      : (Number.isFinite(notice.x) && Number.isFinite(notice.y));
+    if (hasTarget) {
+      try { await runToFile(notice); }
       catch (error) { notify(String(error)); }
       if (summon !== notice) return; // 跑步途中又被召唤了一次
+      controller.spot();
     }
     confirmBox.classList.add('shown');
     windowHandle.setFocus().catch(() => {});

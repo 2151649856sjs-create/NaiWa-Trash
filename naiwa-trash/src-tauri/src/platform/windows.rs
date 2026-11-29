@@ -109,6 +109,30 @@ pub fn cursor_position() -> Option<(f64, f64)> {
     Some((point.x as f64, point.y as f64))
 }
 
+/// 真正去屏幕上看这个文件在哪：用 UI Automation 按名字找到桌面/文件夹里的那个图标，
+/// 返回它的屏幕矩形（物理像素）。找不到就返回 None，调用方退回鼠标位置。
+pub fn icon_rect(name: &str) -> Option<(f64, f64, f64, f64)> {
+    use windows::core::VARIANT;
+    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED};
+    use windows::Win32::UI::Accessibility::{
+        CUIAutomation, IUIAutomation, TreeScope_Descendants, UIA_NamePropertyId,
+    };
+    unsafe {
+        // 线程可能已经被初始化成别的套间模式，失败也能继续用 UIA。
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let automation: IUIAutomation =
+            CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
+        let root = automation.GetRootElement().ok()?;
+        let condition = automation
+            .CreatePropertyCondition(UIA_NamePropertyId, &VARIANT::from(name))
+            .ok()?;
+        let element = root.FindFirst(TreeScope_Descendants, &condition).ok()?;
+        let rect = element.CurrentBoundingRectangle().ok()?;
+        if rect.right <= rect.left || rect.bottom <= rect.top { return None; }
+        Some((rect.left as f64, rect.top as f64, rect.right as f64, rect.bottom as f64))
+    }
+}
+
 /// 注册资源管理器右键菜单「召唤奶蛙吃掉文件」。
 /// 写在 HKCU 下，不需要管理员权限；每次启动重写一遍，程序换位置后命令会自动更正。
 pub fn register_shell_menu() -> Result<(), String> {

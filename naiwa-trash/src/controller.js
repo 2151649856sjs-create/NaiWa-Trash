@@ -62,8 +62,19 @@ export class PetController {
     if (this.hovering) this.hover(true); else this.idle();
   }
 
-  // 被右键召唤：先用连续跳跃配合窗口滑动"跑"到文件旁边，落地受惊一下（找到了！）
-  async runTo(glide) {
+  // 播一段动作，最多播 ms 毫秒就收住（素材比这长时用）
+  async playFor(id, ms) {
+    const playing = this.animator.play(id);
+    if (!ms) { await playing; return; }
+    let timer;
+    await Promise.race([playing, new Promise(resolve => { timer = setTimeout(resolve, ms); })]);
+    clearTimeout(timer);
+    this.animator.stop();
+    await playing.catch(() => {});
+  }
+
+  // 被右键召唤：先用连续跳跃配合窗口滑动"跑"到文件旁边，站定了低头打量一下
+  async runTo(glide, lookMs) {
     this.hovering = false;
     this.interrupt();
     this.idleState.stop();
@@ -76,12 +87,16 @@ export class PetController {
         this.animator.stop();
         await jumping.catch(() => {});
       }
-      await this.animator.play('surprised');
+      await this.playFor('think', lookMs);
     } finally {
       this.running = false;
       this.showBusy(false);
-      this.idle();
     }
+  }
+
+  // 看清了，抬头："哦，是它？"（不排队，让气泡能同时出现）
+  spot() {
+    this.enqueue(() => this.animator.play('surprised'), {interruptible: true});
   }
 
   feed(token, count) {
